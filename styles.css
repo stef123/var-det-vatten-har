@@ -317,77 +317,6 @@ details[open] > summary .chev { transform: rotate(180deg); }
 #year-label { font: 700 1.7rem/1.15 var(--display); letter-spacing: -0.01em; }
 .year-sub { display: block; color: var(--ink-2); font-size: 0.95rem; }
 
-.core-wrap { position: relative; height: 72px; margin-top: 44px; }
-.core-svg { position: absolute; inset: 0; }
-.core-svg svg { display: block; }
-
-/* Markören: rostlinje + mjukt fält ±500 år (tidsosäkerheten). */
-.core-marker {
-  --band: 7.4%;
-  position: absolute;
-  top: -8px;
-  bottom: -8px;
-  left: 100%;
-  width: 0;
-  pointer-events: none;
-  transition: left 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.core-marker::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -2px;
-  width: 4px;
-  background: var(--rust);
-  border-radius: 2px;
-  box-shadow: 0 0 0 1.5px var(--surface);
-}
-.core-band {
-  position: absolute;
-  pointer-events: none;
-  /* Tidsosäkerheten ±500 år: en ljus "klamra" med rostkanter över kärnan. */
-  top: -4px;
-  bottom: -4px;
-  background: rgba(243, 245, 243, 0.42);
-  border-left: 3px solid var(--rust);
-  border-right: 3px solid var(--rust);
-  transition: left 0.25s cubic-bezier(0.22, 1, 0.36, 1), width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.core-marker-label {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  transform: translateX(-50%);
-  background: var(--rust);
-  color: #fff;
-  font-weight: 600;
-  font-size: 0.85rem;
-  padding: 3px 8px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-.core-marker-label[data-edge="left"] { transform: translateX(-12px); }
-.core-marker-label[data-edge="right"] { transform: translateX(calc(-100% + 12px)); }
-.core-marker-label:empty { display: none; }
-
-.core-range {
-  position: absolute;
-  inset: -8px 0;
-  width: 100%;
-  height: calc(100% + 16px);
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-  touch-action: none;
-}
-.core-range:focus-visible { opacity: 1; background: transparent; }
-.core-range::-webkit-slider-thumb { width: 44px; height: 88px; }
-
-.core-axis { position: relative; height: 22px; margin-top: 6px; font-size: 0.8rem; color: var(--ink-2); }
-.core-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-.core-axis span:last-child { transform: translateX(-100%); }
-
 .core-controls { display: flex; gap: 8px; margin-top: 12px; }
 
 .eras {
@@ -579,3 +508,128 @@ details[open] > summary .chev { transform: rotate(180deg); }
 }
 .era .count { font-weight: 400; color: var(--ink-2); margin-left: 2px; }
 .place-meta .pm { white-space: nowrap; }
+
+/* ── Appens ramverk: fast borrkärna till vänster, innehållet scrollar ── */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+:root { --rail-w: 64px; }
+
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  z-index: 1500; /* markörens etikett ligger över innehållet */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: calc(10px + env(safe-area-inset-top)) 0 calc(10px + env(safe-area-inset-bottom)) 10px;
+  background: var(--ground);
+  border-right: 1px solid var(--clay-pale);
+}
+.rail-end { font: 600 0.8rem var(--ui); color: var(--ink-2); }
+.rail-play { width: 44px; min-height: 44px; height: 44px; flex: none; }
+.rail-play[aria-pressed="true"] { background: var(--rust); border-color: var(--rust); color: #fff; }
+
+.content { min-width: 0; }
+
+/* Kärnan: ett lodrätt reglage. */
+.core-wrap {
+  position: relative;
+  flex: 1;
+  width: 40px;
+  min-height: 0;
+  cursor: ns-resize;
+  touch-action: none; /* dra i kärnan scrollar inte sidan */
+  border-radius: 6px;
+}
+.core-wrap:focus-visible { outline: 3px solid var(--rust); outline-offset: 3px; }
+.core-svg { position: absolute; inset: 0; }
+.core-svg svg { display: block; }
+
+/* ±500 år: en ljus klammer med rostkanter. */
+.core-band {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  pointer-events: none;
+  background: rgba(243, 245, 243, 0.42);
+  border-top: 3px solid var(--rust);
+  border-bottom: 3px solid var(--rust);
+  transition: top 0.25s cubic-bezier(0.22, 1, 0.36, 1), height 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Markören: rostlinje tvärs över kärnan + etikett som sticker ut till höger. */
+.core-marker {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: 0;
+  height: 0;
+  pointer-events: none;
+  transition: top 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.core-marker::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  height: 4px;
+  background: var(--rust);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+.core-marker-label {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 0;
+  transform: translateY(-50%);
+  background: var(--rust);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(31, 28, 24, 0.3);
+}
+.core-marker-label::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 6px solid transparent;
+  border-right-color: var(--rust);
+}
+.core-marker-label[data-edge="top"] { transform: translateY(-15%); }
+.core-marker-label[data-edge="bottom"] { transform: translateY(-85%); }
+.core-marker-label:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .core-marker, .core-band { transition: none; }
+}
+
+@media (min-width: 900px) {
+  :root { --rail-w: 92px; }
+  .core-wrap { width: 52px; }
+  .rail { padding-left: 16px; }
+}
+
+/* Smal skärm med kärnan till vänster: rubrik på en rad, flikar under i full bredd. */
+@media (max-width: 899px) {
+  .topbar { flex-wrap: wrap; padding-left: 16px; gap: 8px; }
+  .brand { flex: 1 1 100%; font-size: 1.2rem; }
+  .modes { width: 100%; }
+  .modes [role="tab"] { flex: 1; justify-content: center; }
+  .core-controls .btn--grow { padding: 0 8px; font-size: 0.95rem; gap: 6px; }
+}
+/* Ge plats åt kärnans årsetikett när markören står överst (Idag). */
+.brand { padding-left: 52px; }
+@media (max-width: 899px) {
+  .modes { width: auto; flex: 1 1 100%; margin-left: 52px; }
+}

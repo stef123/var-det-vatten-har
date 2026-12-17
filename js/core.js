@@ -1,26 +1,21 @@
 /**
- * core.js — Platsens borrkärna: tidslinjen ritad som en liggande sedimentkärna.
+ * core.js — Platsens borrkärna: tidslinjen ritad som en stående sedimentkärna.
  *
+ * Som en riktig kärna: idag överst, det äldsta (istidens slut) längst ner.
  * Varje lager är ett stickprov ur SGU-modellen (vart tusende år), ritat ±500 år
- * brett — samma bredd som modellens tidsosäkerhet. Lagret ritas med appens
- * säkerhetsgrammatik (se certainty.js):
+ * högt — samma bredd som modellens tidsosäkerhet. Säkerhetsgrammatiken
+ * (certainty.js): fyllt = troligt, randigt = osäkert, tomt = vet inte,
+ * blekt = inte hämtat än.
  *
- *   fyllt   = troligt (vatten / is / land)
- *   randigt = osäkert (platsen ligger i strandzonen)
- *   tomt    = vet inte (inga uppgifter / kunde inte hämtas)
- *   blekt   = inte hämtat än
- *
- * Interaktion: ett genomskinligt <input type="range"> ligger över kärnan, så
- * dra, tryck och tangentbord fungerar som en vanlig reglage (och tillgängligt).
+ * Kärnan är själv ett reglage (role="slider"): dra/tryck med finger eller mus,
+ * piltangenter ±100 år, PageUp/PageDown ±1000 år, Home = idag, End = istid.
  */
 
 export const MAX_BP = 13500;
-/** Stickproven, från istid (vänster) till idag (höger). */
-export const CORE_SAMPLES = [13000, 12000, 11000, 10000, 9000, 8000, 7000, 6000, 5000, 4000, 3000, 2000, 1000, 0];
+/** Stickproven, från idag (överst) till istid (nederst). */
+export const CORE_SAMPLES = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000];
 const HALF = 500; // ± år per lager = tidsosäkerheten
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const H = 72; // kärnans höjd i px
 
 const FILL = {
   water: 'var(--layer-water)',
@@ -30,32 +25,34 @@ const FILL = {
 
 export class Core {
   /**
-   * @param {HTMLElement} root  .core-wrap
-   * @param {HTMLInputElement} range  överliggande reglage
+   * @param {HTMLElement} root  .core-wrap (role="slider", tabindex="0")
+   * @param {{onInput:(bp:number)=>void, onChange:(bp:number)=>void}} handlers
+   *        onInput under drag, onChange när man släpper / trycker tangent.
    */
-  constructor(root, range) {
+  constructor(root, { onInput, onChange }) {
     this.root = root;
-    this.range = range;
     this.svgHost = root.querySelector('.core-svg');
     this.marker = root.querySelector('.core-marker');
     this.markerLabel = root.querySelector('.core-marker-label');
     this.band = root.querySelector('.core-band');
-    this.layers = new Map(); // sampleBP -> {state, result}
+    this.onInput = onInput;
+    this.onChange = onChange;
+    this.layers = new Map();
     this.selected = 0;
-    this.width = 0;
+    this.dragging = false;
 
     this.ro = new ResizeObserver(() => this.render());
     this.ro.observe(this.svgHost);
+    this._bindPointer();
+    this._bindKeys();
     this.reset();
   }
 
-  /** Töm kärnan (ny plats). state: 'pending' (hämtas strax) | 'idle' (hämtas ej automatiskt). */
   reset(state = 'pending') {
     for (const bp of CORE_SAMPLES) this.layers.set(bp, { state, result: null });
     this.render();
   }
 
-  /** Sätt ett lagers resultat (eller 'loading'). */
   setLayer(bp, result) {
     if (!this.layers.has(bp)) return;
     if (result === 'loading') this.layers.set(bp, { state: 'loading', result: null });
@@ -63,36 +60,82 @@ export class Core {
     this.render();
   }
 
-  layerSummary() {
-    return CORE_SAMPLES.map((bp) => ({ bp, ...this.layers.get(bp) }));
+  /** Flytta markören. label = kort årtal; valueText = läsbar text för skärmläsare. */
+  setSelected(bp, label, valueText) {
+    this.selected = bp;
+    const pct = (bp / MAX_BP) * 100;
+    this.marker.style.top = `${pct}%`;
+    const lo = (Math.max(0, bp - HALF) / MAX_BP) * 100;
+    const hi = (Math.min(MAX_BP, bp + HALF) / MAX_BP) * 100;
+    this.band.style.top = `${lo}%`;
+    this.band.style.height = `${hi - lo}%`;
+    if (label != null) this.markerLabel.textContent = label;
+    this.markerLabel.dataset.edge = pct < 4 ? 'top' : pct > 96 ? 'bottom' : '';
+    this.root.setAttribute('aria-valuenow', String(bp));
+    if (valueText) this.root.setAttribute('aria-valuetext', valueText);
   }
 
-  setSelected(bp, label) {
-    this.selected = bp;
-    const pct = ((MAX_BP - bp) / MAX_BP) * 100;
-    this.marker.style.left = `${pct}%`;
-    // Mjukt fält ±500 år runt markören = tidsosäkerheten.
-    const lo = ((MAX_BP - Math.min(MAX_BP, bp + HALF)) / MAX_BP) * 100;
-    const hi = ((MAX_BP - Math.max(0, bp - HALF)) / MAX_BP) * 100;
-    this.band.style.left = `${lo}%`;
-    this.band.style.width = `${hi - lo}%`;
-    if (label != null) this.markerLabel.textContent = label;
-    // Håll etiketten inom kärnan i kanterna.
-    this.markerLabel.dataset.edge = pct < 12 ? 'left' : pct > 88 ? 'right' : '';
+  // ── Interaktion ──────────────────────────────────────────────────────
+
+  _bpFromEvent(e) {
+    const r = this.svgHost.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    return Math.round((f * MAX_BP) / 100) * 100;
   }
+
+  _bindPointer() {
+    const el = this.root;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      this.dragging = true;
+      el.setPointerCapture(e.pointerId);
+      this.onInput(this._bpFromEvent(e));
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!this.dragging) return;
+      this.onInput(this._bpFromEvent(e));
+    });
+    const end = (e) => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      this.onChange(this._bpFromEvent(e));
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', () => {
+      this.dragging = false;
+      this.onChange(this.selected);
+    });
+  }
+
+  _bindKeys() {
+    this.root.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 100, ArrowRight: 100, ArrowUp: -100, ArrowLeft: -100, PageDown: 1000, PageUp: -1000 }[e.key];
+      let bp = null;
+      if (step != null) bp = this.selected + step;
+      else if (e.key === 'Home') bp = 0;
+      else if (e.key === 'End') bp = MAX_BP;
+      if (bp == null) return;
+      e.preventDefault();
+      this.onChange(Math.max(0, Math.min(MAX_BP, bp)));
+    });
+  }
+
+  // ── Ritning ──────────────────────────────────────────────────────────
 
   render() {
     const W = Math.round(this.svgHost.clientWidth);
-    if (!W) return;
-    this.width = W;
-    const x = (bp) => ((MAX_BP - bp) / MAX_BP) * W;
+    const H = Math.round(this.svgHost.clientHeight);
+    if (!W || !H) return;
+    const y = (bp) => (bp / MAX_BP) * H;
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('width', W);
     svg.setAttribute('height', H);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('aria-hidden', 'true');
-    svg.innerHTML = `
+
+    let parts = `
       <defs>
         <pattern id="core-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="9" height="9" fill="var(--layer-land)"/>
@@ -102,70 +145,60 @@ export class Core {
           <rect width="9" height="9" fill="var(--layer-ice)"/>
           <rect width="4.5" height="9" fill="var(--layer-water)"/>
         </pattern>
-        <linearGradient id="core-round" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#000" stop-opacity="0.22"/>
-          <stop offset="0.18" stop-color="#000" stop-opacity="0"/>
-          <stop offset="0.55" stop-color="#fff" stop-opacity="0.10"/>
+        <linearGradient id="core-round" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#000" stop-opacity="0.24"/>
+          <stop offset="0.2" stop-color="#000" stop-opacity="0"/>
+          <stop offset="0.55" stop-color="#fff" stop-opacity="0.12"/>
           <stop offset="0.85" stop-color="#000" stop-opacity="0"/>
-          <stop offset="1" stop-color="#000" stop-opacity="0.28"/>
+          <stop offset="1" stop-color="#000" stop-opacity="0.3"/>
         </linearGradient>
         <clipPath id="core-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="6"/></clipPath>
-      </defs>`;
+      </defs>
+      <g clip-path="url(#core-clip)">
+      <rect x="0" y="0" width="${W}" height="${H}" fill="var(--clay-pale)"/>`;
 
-    const g = document.createElementNS(SVG_NS, 'g');
-    g.setAttribute('clip-path', 'url(#core-clip)');
-    // Botten: lera (det som syns där inget lager ritats).
-    g.innerHTML = `<rect x="0" y="0" width="${W}" height="${H}" fill="var(--clay-pale)"/>`;
-
-    let parts = '';
     for (const bp of CORE_SAMPLES) {
-      const L = this.layers.get(bp);
-      const x0 = x(Math.min(MAX_BP, bp + HALF));
-      const x1 = x(Math.max(0, bp - HALF));
-      const w = x1 - x0;
-      parts += this.layerSvg(L, x0, w);
+      const y0 = y(Math.max(0, bp - HALF));
+      const y1 = y(Math.min(MAX_BP, bp + HALF));
+      parts += this.layerSvg(this.layers.get(bp), y0, y1 - y0, W);
     }
     // Lagergränser (varvens mörka vinterskikt).
     for (const bp of CORE_SAMPLES) {
-      const xb = x(Math.max(0, bp - HALF));
-      if (xb > 1 && xb < W - 1) parts += `<rect x="${(xb - 1).toFixed(1)}" y="0" width="2" height="${H}" fill="var(--ink)" opacity="0.55"/>`;
+      const yb = y(Math.min(MAX_BP, bp + HALF));
+      if (yb > 1 && yb < H - 1) parts += `<rect x="0" y="${(yb - 1).toFixed(1)}" width="${W}" height="2" fill="var(--ink)" opacity="0.55"/>`;
     }
-    // Cylinderform.
-    parts += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#core-round)"/>`;
-    g.innerHTML += parts;
-    svg.appendChild(g);
-    svg.innerHTML += `<rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="6" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
-
+    parts += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#core-round)"/></g>
+      <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="6" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
+    svg.innerHTML = parts;
     this.svgHost.replaceChildren(svg);
   }
 
-  layerSvg(L, x0, w) {
+  layerSvg(L, y0, h, W) {
     const r = L.result;
-    const xs = x0.toFixed(1), ws = w.toFixed(1);
+    const ys = y0.toFixed(1), hs = h.toFixed(1);
     if (L.state !== 'done') {
-      // Inte hämtat än / hämtas: blek lera (laddas = något mörkare).
       const op = L.state === 'loading' ? 0.18 : 0;
-      return `<rect x="${xs}" y="0" width="${ws}" height="${H}" fill="var(--clay-pale)"/>` +
-        (op ? `<rect x="${xs}" y="0" width="${ws}" height="${H}" fill="var(--clay)" opacity="${op}"/>` : '');
+      return `<rect x="0" y="${ys}" width="${W}" height="${hs}" fill="var(--clay-pale)"/>` +
+        (op ? `<rect x="0" y="${ys}" width="${W}" height="${hs}" fill="var(--clay)" opacity="${op}"/>` : '');
     }
     const st = r ? r.status : 'error';
     if (st === 'water' || st === 'ice' || st === 'land') {
       // Troligt: fyllt lager med varvpar — ljust silt (sommar) och mörk lera (vinter).
-      let s = `<rect x="${xs}" y="0" width="${ws}" height="${H}" fill="${FILL[st]}"/>`;
-      const pairs = Math.max(2, Math.floor(w / 7));
+      let s = `<rect x="0" y="${ys}" width="${W}" height="${hs}" fill="${FILL[st]}"/>`;
+      const pairs = Math.max(2, Math.floor(h / 7));
       for (let i = 1; i < pairs; i++) {
-        const xi = x0 + (w * i) / pairs;
-        s += `<rect x="${(xi - 2).toFixed(1)}" y="0" width="1.5" height="${H}" fill="var(--ochre)" opacity="0.22"/>`;
-        s += `<rect x="${xi.toFixed(1)}" y="0" width="1" height="${H}" fill="var(--ink)" opacity="0.16"/>`;
+        const yi = y0 + (h * i) / pairs;
+        s += `<rect x="0" y="${(yi - 2).toFixed(1)}" width="${W}" height="1.5" fill="var(--ochre)" opacity="0.22"/>`;
+        s += `<rect x="0" y="${yi.toFixed(1)}" width="${W}" height="1" fill="var(--ink)" opacity="0.16"/>`;
       }
       return s;
     }
     if (st === 'uncertain') {
       const pat = r.kind === 'is' ? 'core-hatch-ice' : 'core-hatch';
-      return `<rect x="${xs}" y="0" width="${ws}" height="${H}" fill="url(#${pat})"/>`;
+      return `<rect x="0" y="${ys}" width="${W}" height="${hs}" fill="url(#${pat})"/>`;
     }
     // Vet inte: tomt segment med prickad bläckkant.
-    return `<rect x="${xs}" y="0" width="${ws}" height="${H}" fill="var(--surface)"/>
-      <rect x="${(x0 + 3).toFixed(1)}" y="5" width="${Math.max(0, w - 6).toFixed(1)}" height="${H - 10}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="1.5 4" stroke-linecap="round"/>`;
+    return `<rect x="0" y="${ys}" width="${W}" height="${hs}" fill="var(--surface)"/>
+      <rect x="4" y="${(y0 + 3).toFixed(1)}" width="${Math.max(0, W - 8)}" height="${Math.max(0, h - 6).toFixed(1)}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="1.5 4" stroke-linecap="round"/>`;
   }
 }

@@ -25,10 +25,27 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7z M13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
+  <div class="app">
+  <aside class="rail" aria-label="Platsens borrkärna">
+    <span class="rail-end">Idag</span>
+    <div class="core-wrap" role="slider" tabindex="0" aria-orientation="vertical"
+      aria-label="Platsens borrkärna. Överst idag, längst ner istidens slut."
+      aria-valuemin="0" aria-valuemax="13500" aria-valuenow="0">
+      <div class="core-svg"></div>
+      <div class="core-band" aria-hidden="true"></div>
+      <div class="core-marker" aria-hidden="true"><span class="core-marker-label"></span></div>
+    </div>
+    <span class="rail-end">Istid</span>
+    <button id="rail-play" type="button" class="btn btn--icon rail-play" aria-label="Borra i tiden: spela upp från istid till idag">
+      <svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>
+    </button>
+  </aside>
+  <div class="content">
   <header class="topbar">
     <h1 class="brand">Var det vatten här?</h1>
     <div class="modes" role="tablist" aria-label="Läge">
@@ -77,33 +94,19 @@
     <!-- Platsens borrkärna = tidslinjen -->
     <section class="corepanel" aria-labelledby="core-title">
       <div class="corepanel-head">
-        <h2 id="core-title" class="vh">Platsens borrkärna</h2>
+        <h2 id="core-title" class="vh">Tid</h2>
         <p class="year"><span id="year-label">Idag</span> <span id="year-sub" class="year-sub"></span></p>
-      </div>
-
-      <div class="core-wrap">
-        <div class="core-svg"></div>
-        <div class="core-band" aria-hidden="true"></div>
-        <div class="core-marker" aria-hidden="true"><span class="core-marker-label"></span></div>
-        <input type="range" id="year-slider" class="core-range" min="0" max="13500" step="100" value="13500"
-          aria-label="Tid: vänster är istidens slut, höger är idag" />
-      </div>
-      <div class="core-axis" aria-hidden="true">
-        <span style="left:11.48%">10 000 f.Kr.</span>
-        <span style="left:48.52%">5 000 f.Kr.</span>
-        <span style="left:85.56%">Kr.f.</span>
-        <span style="left:100%">Idag</span>
       </div>
 
       <div class="core-controls">
         <button id="step-back" type="button" class="btn btn--icon" aria-label="Längre bakåt i tiden">
-          <svg class="ico" aria-hidden="true"><use href="#i-left"/></svg>
+          <svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>
         </button>
         <button id="play-btn" type="button" class="btn btn--primary btn--grow">
           <svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Borra i tiden</span>
         </button>
         <button id="step-fwd" type="button" class="btn btn--icon" aria-label="Närmare idag">
-          <svg class="ico" aria-hidden="true"><use href="#i-right"/></svg>
+          <svg class="ico" aria-hidden="true"><use href="#i-up"/></svg>
         </button>
       </div>
 
@@ -115,7 +118,8 @@
           <summary>Vad betyder mönstren?<svg class="ico chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
           <div id="legend-full"></div>
           <p>Varje lager i kärnan är ett stickprov ur modellen vart tusende år, ritat ±500 år brett,
-            lika brett som osäkerheten i dateringarna. På kartan är den randiga kanten den osäkra strandzonen.</p>
+            lika högt som osäkerheten i dateringarna. Kärnan står till vänster: idag överst, istidens slut längst ner,
+            precis som i en riktig borrkärna. På kartan är den randiga kanten den osäkra strandzonen.</p>
         </details>
       </div>
       <p id="core-note" class="fine"></p>
@@ -144,6 +148,8 @@
       <p>Allt du ser om forntiden är modeller byggda på mätningar. Appen visar alltid hur säker bilden är.</p>
     </footer>
   </main>
+  </div>
+  </div>
 
   <script type="module" src="js/main.js"></script>
 </body>

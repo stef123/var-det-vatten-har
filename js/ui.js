@@ -74,7 +74,7 @@ export function init() {
     answer: $('answer'),
     yearLabel: $('year-label'),
     yearSub: $('year-sub'),
-    range: $('year-slider'),
+    railPlay: $('rail-play'),
     stepBack: $('step-back'),
     stepFwd: $('step-fwd'),
     playBtn: $('play-btn'),
@@ -87,7 +87,17 @@ export function init() {
     placesFilter: $('places-filter'),
   };
 
-  core = new Core(document.querySelector('.core-wrap'), els.range);
+  core = new Core(document.querySelector('.core-wrap'), {
+    // Under drag: bara etiketter och markör. När man släpper: hämta svaret.
+    onInput: (bp) => {
+      stopPlay();
+      setYear(bp, { query: false });
+    },
+    onChange: (bp) => {
+      stopPlay();
+      setYear(bp);
+    },
+  });
 
   els.legendChips.innerHTML = ['troligt', 'osakert', 'okant', 'matt'].map((k) => chipHtml(k)).join('');
   els.legendFull.innerHTML = legendHtml();
@@ -103,11 +113,6 @@ export function init() {
     document.querySelector('.veg').scrollIntoView({ behavior: 'smooth', block: 'start' })
   );
 
-  els.range.addEventListener('input', () => {
-    stopPlay();
-    setYear(MAX_BP - Number(els.range.value), { query: false });
-  });
-  els.range.addEventListener('change', () => refreshResultDebounced());
   els.stepBack.addEventListener('click', () => {
     stopPlay();
     setYear(Math.min(MAX_BP, state.yearsBP + STEP_YEARS));
@@ -117,6 +122,7 @@ export function init() {
     setYear(Math.max(0, state.yearsBP - STEP_YEARS));
   });
   els.playBtn.addEventListener('click', () => (state.playing ? stopPlay() : play()));
+  els.railPlay.addEventListener('click', () => (state.playing ? stopPlay() : play()));
 
   els.placesFilter.addEventListener('click', (e) => {
     const b = e.target.closest('[data-filter]');
@@ -325,14 +331,12 @@ async function loadLayer(bp, seq = state.placeSeq) {
 function setYear(bp, { query = true } = {}) {
   bp = Math.max(0, Math.min(MAX_BP, Math.round(bp / 100) * 100));
   state.yearsBP = bp;
-  els.range.value = MAX_BP - bp;
 
   const main = bp <= 1 ? 'Idag' : formatYear(bp);
   const sub = bp <= 1 ? 'modellens nutid' : `± ${TIME_UNCERTAINTY_YEARS} år · ${periodName(bp)}`;
   els.yearLabel.textContent = main;
   els.yearSub.textContent = sub;
-  els.range.setAttribute('aria-valuetext', bp <= 1 ? 'Idag' : `${main}, ${periodName(bp)}`);
-  core.setSelected(bp, bp <= 1 ? 'Idag' : main.replace('ca ', ''));
+  core.setSelected(bp, bp <= 1 ? 'Idag' : main.replace('ca ', ''), bp <= 1 ? 'Idag' : `${main}, ${periodName(bp)}`);
 
   els.stepBack.disabled = bp >= MAX_BP;
   els.stepFwd.disabled = bp <= 0;
@@ -503,8 +507,12 @@ async function play() {
   const seq = ++querySeq;
   els.playBtn.setAttribute('aria-pressed', 'true');
   els.playBtn.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg><span>Pausa</span>';
+  els.railPlay.setAttribute('aria-pressed', 'true');
+  els.railPlay.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg>';
+  els.railPlay.setAttribute('aria-label', 'Pausa');
 
-  for (const bp of CORE_SAMPLES) {
+  // Från istid (nederst i kärnan) till idag (överst).
+  for (const bp of [...CORE_SAMPLES].reverse()) {
     if (!state.playing || seq !== querySeq) break;
     const t0 = performance.now();
     setYear(bp, { query: false });
@@ -527,6 +535,9 @@ function resetPlay() {
   state.playing = false;
   els.playBtn.setAttribute('aria-pressed', 'false');
   els.playBtn.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Borra i tiden</span>';
+  els.railPlay.setAttribute('aria-pressed', 'false');
+  els.railPlay.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>';
+  els.railPlay.setAttribute('aria-label', 'Borra i tiden: spela upp från istid till idag');
 }
 
 // ── Skog och träd ──────────────────────────────────────────────────────
