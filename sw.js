@@ -10,7 +10,7 @@
  * hanteras av minnescachen i sguClient.js.
  */
 
-const CACHE_NAME = 'vatten-har-v11';
+const CACHE_NAME = 'vatten-har-v12';
 const APP_SHELL = [
   './',
   './index.html',
