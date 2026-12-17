@@ -179,8 +179,14 @@ async function doQuery(point, bucket, collection, bandM) {
   }
 
   // Endast features för exakt vald bucket.
+  // "Idag" (bucket 1 = 1949): SGU:s sjöar (kod 4) är ungefärliga, uppfyllda
+  // lågpunkter i en 50 m-höjdmodell. Dagens verkliga sjöar syns i bakgrundskartan,
+  // så modellens sjöar tillför bara fel (fantomsjöar i sänkor, för stora sjöar).
   const features = (data.features || []).filter(
-    (f) => f.geometry && String(f.properties?.bp) === String(bucket)
+    (f) =>
+      f.geometry &&
+      String(f.properties?.bp) === String(bucket) &&
+      !(bucket === 1 && kindOf(f) === 'sjö')
   );
 
   // Fler träffar än vi hämtade? Då kan vi ha missat en polygon — säg det ärligt.

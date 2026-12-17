@@ -19,6 +19,8 @@ const PLACE_ZOOM = 13;
 const STYLE = {
   // Ingen kantlinje: en heldragen linje betyder "uppmätt" i appens grammatik.
   water: { stroke: false, weight: 0, fillColor: '#2e6c9e', fillOpacity: 0.45 },
+  // Modellens ungefärliga sjöar: randiga = osäkert (samma grammatik som överallt).
+  lake: { stroke: false, weight: 0, fillColor: 'url(#hatch-lake)', fillOpacity: 1 },
   ice: { stroke: false, weight: 0, fillColor: '#f4f6f7', fillOpacity: 0.8 },
 };
 const ZONE = { color: '#b5451b', opacity: 0.5, fill: false, lineCap: 'butt', dashArray: '5 5' };
@@ -52,7 +54,7 @@ export class HistoryMap {
     }).addTo(this.map);
 
     this.dataLayer = L.geoJSON(null, {
-      style: (f) => (kindOf(f) === 'is' ? STYLE.ice : STYLE.water),
+      style: (f) => { const k = kindOf(f); return k === 'is' ? STYLE.ice : k === 'sjö' ? STYLE.lake : STYLE.water; },
       interactive: false,
     }).addTo(this.map);
     // Osäker strandzon: kanten ritad lika bred som zonen (±band meter), randig.

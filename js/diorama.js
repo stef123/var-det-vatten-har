@@ -125,8 +125,10 @@ function sample(hm, px, py) {
 function shorelineHeights(features, hm, x0, y0) {
   const out = [];
   for (const f of features || []) {
+    // Bara hav och issjö: de ligger på en gemensam nivå. Modellens sjöar
+    // (kod 4) ligger på egna höjder och är ungefärliga — de ritas inte i 3D än.
     const k = kindOf(f);
-    if (k !== 'water') continue;
+    if (k !== 'hav' && k !== 'issjö') continue;
     for (const ring of polygonRings(f.geometry)) {
       for (const [lon, lat] of ring) {
         const p = lonLatToPixel(lon, lat);

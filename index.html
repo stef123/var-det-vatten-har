@@ -65,6 +65,14 @@
   <main>
     <!-- Scenen: kamera eller karta -->
     <section id="stage" class="stage" data-mode="map" role="tabpanel" aria-label="Platsen">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="hatch-lake" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="9" height="9" fill="#2e6c9e" fill-opacity="0.12"/>
+            <rect width="4" height="9" fill="#2e6c9e" fill-opacity="0.55"/>
+          </pattern>
+        </defs>
+      </svg>
       <div id="map" class="map"></div>
       <div id="diorama" class="diorama" hidden>
         <canvas aria-label="3D-modell av terrängen runt platsen med den forna vattennivån. Dra för att vrida."></canvas>
@@ -127,7 +135,9 @@
           <div id="legend-full"></div>
           <p>Varje lager i kärnan är ett stickprov ur modellen vart tusende år, ritat ±500 år brett,
             lika högt som osäkerheten i dateringarna. Kärnan står till vänster: idag överst, istidens slut längst ner,
-            precis som i en riktig borrkärna. På kartan är den randiga kanten den osäkra strandzonen.</p>
+            precis som i en riktig borrkärna. På kartan är den randiga kanten den osäkra strandzonen.
+            Randiga sjöar är modellens ungefärliga sjöar (vattenfyllda sänkor); idag visas de inte alls,
+            eftersom bakgrundskartan visar dagens riktiga sjöar.</p>
         </details>
       </div>
       <p id="core-note" class="fine"></p>

@@ -35,7 +35,9 @@ export const LEVELS = {
 };
 
 /** Säkerhetsnivå för ett strandförskjutningsresultat. */
-export function shoreLevel(status) {
+export function shoreLevel(status, kind = null) {
+  // SGU kallar själv sina sjöar (kod 4) ungefärliga ⇒ aldrig mer än osäkert.
+  if (status === 'water' && kind === 'sjö') return 'osakert';
   if (status === 'water' || status === 'ice' || status === 'land') return 'troligt';
   if (status === 'uncertain') return 'osakert';
   return 'okant';

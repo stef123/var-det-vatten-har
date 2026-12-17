@@ -449,7 +449,7 @@ function renderAnswer(r) {
   const word = st === 'water' ? WORDS.water[r.kind] || 'Vatten' : WORDS[st] || 'Vet inte';
   const bp = r.bucket != null ? (r.bucket <= 1 ? 0 : r.bucket) : state.yearsBP;
   const when = bp <= 1 ? 'idag (enligt modellen)' : `${formatYear(bp)} ± ${TIME_UNCERTAINTY_YEARS} år`;
-  const level = st === 'error' ? 'okant' : shoreLevel(st);
+  const level = st === 'error' ? 'okant' : shoreLevel(st, r.kind);
 
   let html = `
     <div class="answer-main">
@@ -459,7 +459,11 @@ function renderAnswer(r) {
         <div class="answer-meta">${chipHtml(level)}<span>${when}</span></div>
       </div>
     </div>
-    <p class="answer-text">${answerText(r)}</p>`;
+    <p class="answer-text">${answerText(r)}</p>${
+      st === 'water' && r.kind === 'sjö'
+        ? `<p class="answer-text fine">Sjöarna i modellen är ungefärliga: de är räknade som vattenfyllda sänkor i terrängen. Sjön kan ha varit mindre, eller en myr.</p>`
+        : ''
+    }`;
 
   if (st === 'error') {
     html += `<button type="button" class="btn" id="retry">Försök igen</button>`;
