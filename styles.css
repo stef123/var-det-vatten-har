@@ -648,3 +648,19 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .place-then p { margin: 0; }
 .place-then .pm { font-size: 0.85rem; }
 .place-then .btn { justify-self: start; margin-top: 4px; }
+.pollen-site { padding: 10px 0; border-top: 1px solid var(--clay-pale); }
+.pollen-site:first-child { border-top: 0; }
+
+/* ── 3D-diorama ─────────────────────────────────────────────────────── */
+.stage[data-mode="3d"] .map,
+.stage[data-mode="3d"] .stage-hint,
+.stage[data-mode="3d"] .map-fallback { visibility: hidden; }
+.diorama { position: absolute; inset: 0; background: var(--ground); }
+.diorama[hidden] { display: none; }
+.diorama canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.diorama-note {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0;
+  background: var(--surface); color: var(--ink); border: var(--rule); border-radius: var(--r);
+  padding: 8px 10px; font-size: .9rem; line-height: 1.35;
+}
+.diorama-note:empty { display: none; }

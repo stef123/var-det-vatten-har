@@ -127,6 +127,20 @@ export class HistoryMap {
     }
   }
 
+  /** Pollenprover (borrkärnor) som små ringar — "uppmätt" belägg. */
+  showPollen(sites = []) {
+    const L = this.L;
+    if (this.pollenLayer) this.pollenLayer.remove();
+    this.pollenLayer = L.layerGroup().addTo(this.map);
+    for (const s of sites) {
+      L.circleMarker([s.lat, s.lon], {
+        radius: 7, color: '#1f1c18', weight: 2, fillColor: '#c8a05a', fillOpacity: 1, interactive: true,
+      })
+        .bindTooltip(`Pollenprov: ${s.name}`, { direction: 'top' })
+        .addTo(this.pollenLayer);
+    }
+  }
+
   /** Linjebredd i px som motsvarar 2 × bandM i verkligheten vid aktuell zoom. */
   zoneWeight() {
     if (!this.bandM) return 0;

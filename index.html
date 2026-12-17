@@ -20,6 +20,7 @@
   <!-- Ikoner (egna, samma linjetjocklek) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M3 17l6-9 4 5 3-3 5 7z M3 17h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4 M12 18v4 M2 12h4 M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
@@ -55,6 +56,9 @@
       <button type="button" role="tab" id="tab-map" aria-controls="stage" aria-selected="true">
         <svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Karta
       </button>
+      <button type="button" role="tab" id="tab-3d" aria-controls="stage" aria-selected="false">
+        <svg class="ico" aria-hidden="true"><use href="#i-cube"/></svg>3D
+      </button>
     </div>
   </header>
 
@@ -62,6 +66,10 @@
     <!-- Scenen: kamera eller karta -->
     <section id="stage" class="stage" data-mode="map" role="tabpanel" aria-label="Platsen">
       <div id="map" class="map"></div>
+      <div id="diorama" class="diorama" hidden>
+        <canvas aria-label="3D-modell av terrängen runt platsen med den forna vattennivån. Dra för att vrida."></canvas>
+        <p id="diorama-note" class="diorama-note" role="status"></p>
+      </div>
       <p id="map-hint" class="stage-hint">Tryck på kartan för att välja en plats</p>
       <div id="map-fallback" class="map-fallback" hidden>
         <p>Kartan kunde inte laddas. Använd <strong>Min plats</strong> i stället.</p>

@@ -21,6 +21,8 @@ import { loadVegetation, vegetationFor, vegLevel } from './vegetation.js';
 import { bearingDeg, compassWord } from './geom.js';
 import { fetchNearby, TYPES, glyphSvg } from './heritage.js';
 import { findShoreCrossing, compareWithType } from './shoredating.js';
+import { loadPollen, nearestSites, siteKind } from './pollen.js';
+import { Diorama } from './diorama.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -40,6 +42,7 @@ const state = {
   cameraOk: false,
   playing: false,
   veg: null,
+  pollen: [],
   placeSeq: 0,
   places: null, // {status, places, radiusM}
   placeFilter: 'sevarda',
@@ -48,6 +51,7 @@ const state = {
 
 let els = {};
 let map = null;
+let diorama = null;
 let core = null;
 let debounceTimer = null;
 let querySeq = 0;
@@ -60,6 +64,9 @@ export function init() {
     stage: $('stage'),
     tabCamera: $('tab-camera'),
     tabMap: $('tab-map'),
+    tab3d: $('tab-3d'),
+    diorama: $('diorama'),
+    dioramaNote: $('diorama-note'),
     map: $('map'),
     mapHint: $('map-hint'),
     mapFallback: $('map-fallback'),
@@ -108,6 +115,7 @@ export function init() {
 
   els.tabCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
   els.tabMap.addEventListener('click', () => setMode('map'));
+  els.tab3d.addEventListener('click', () => setMode('3d'));
   els.camStartBtn.addEventListener('click', () => startCamera());
   els.locateBtn.addEventListener('click', () => locate({ auto: false }));
   els.camVeg.addEventListener('click', () =>
@@ -134,6 +142,11 @@ export function init() {
   });
   els.placesBody.addEventListener('click', onPlacesClick);
 
+  loadPollen().then((p) => {
+    state.pollen = p;
+    renderVeg();
+    if (map) map.showPollen(p);
+  });
   loadVegetation().then((v) => {
     state.veg = v;
     renderVeg();
@@ -179,7 +192,15 @@ function setMode(mode, { fromGesture = false } = {}) {
   els.stage.dataset.mode = mode;
   els.tabCamera.setAttribute('aria-selected', String(mode === 'camera'));
   els.tabMap.setAttribute('aria-selected', String(mode === 'map'));
+  els.tab3d.setAttribute('aria-selected', String(mode === '3d'));
   els.camera.hidden = mode !== 'camera';
+  els.diorama.hidden = mode !== '3d';
+  if (mode === '3d') {
+    stopCamera();
+    if (!diorama) diorama = new Diorama(els.diorama, { onStatus: (t) => { els.dioramaNote.textContent = t; } });
+    diorama.show(state.point, state.result);
+    return;
+  }
   if (mode === 'camera') {
     // Har kameran fungerat förut kan den startas direkt på klicket.
     if (state.cameraOk && fromGesture) startCamera();
@@ -381,6 +402,7 @@ function showResult(r) {
   renderAnswer(r);
   if (map && r.status !== 'error') map.showFeatures(r.features || [], r.bandM || 0);
   if (state.camera) state.camera.setResult(r, guideFor(r));
+  if (diorama && state.mode === '3d' && r.status !== 'error') diorama.show(state.point, r);
 }
 
 function guideFor(r) {
@@ -598,6 +620,48 @@ function renderCamVeg(res) {
 }
 
 function renderVeg() {
+  renderVegCore();
+  if (els.vegBody && state.point && state.pollen.length) {
+    els.vegBody.insertAdjacentHTML('beforeend', pollenHtml());
+  }
+}
+
+/** Belägg: de närmaste pollenproverna (borrkärnorna). */
+function pollenHtml() {
+  let list = nearestSites(state.pollen, state.point, state.yearsBP);
+  let far = false;
+  if (!list.length) {
+    list = nearestSites(state.pollen, state.point, state.yearsBP, { maxKm: 300, limit: 3 });
+    far = true;
+  }
+  if (!list.length) {
+    return `<h3 class="veg-sub">Pollenprover nära dig</h3>
+      <div class="veg-empty">${chipHtml('okant')}<p>Inga publicerade pollenprover inom 300 km i Neotoma-databasen.</p></div>`;
+  }
+  const when = state.yearsBP <= 1 ? 'idag' : formatYear(state.yearsBP);
+  const items = list.map((s) => {
+    const span = s.ageold == null ? 'ålder ej angiven'
+      : `${formatYear(Math.round(s.ageold / 100) * 100)}–${s.ageyoung <= 100 ? 'nutid' : formatYear(Math.round(s.ageyoung / 100) * 100).replace('ca ', '')}`;
+    const cov = s.covers == null ? '' : s.covers
+      ? ` · <strong>täcker ${when}</strong>` : ` · täcker inte ${when}`;
+    const link = s.doi ? `<a href="https://doi.org/${s.doi}" target="_blank" rel="noopener">Data</a>` : '';
+    return `<li class="pollen-site">
+      <div class="place-name">${esc(s.name)}</div>
+      <div class="place-meta">${siteKind(s.description, s.name)} · ${Math.round(s.distanceKm)} km bort${cov}</div>
+      <div class="place-date">${chipHtml('matt')} <span>borrkärna, ${span}</span> ${link}</div>
+    </li>`;
+  }).join('');
+  const farNote = far
+    ? `<div class="veg-empty">${chipHtml('osakert')}<p>Inga prover inom 120 km. De närmaste ligger långt bort och säger mer om landskapet i stort än om just den här platsen.</p></div>`
+    : '';
+  return `<h3 class="veg-sub">${far ? 'Närmaste pollenprover' : 'Pollenprover nära dig'}</h3>${farNote}
+    <p class="veg-note" style="margin-top:4px">Det här är beläggen: platser där forskare har borrat i sjöar och mossar
+    och räknat pollen. Skogsuppskattningen ovan bygger på sådana prover.</p>
+    <ol class="place-list">${items}</ol>
+    <p class="veg-note">Källa: Neotoma Paleoecology Database / European Pollen Database (CC BY 4.0).</p>`;
+}
+
+function renderVegCore() {
   if (!els.vegBody) return;
   const v = state.veg;
   if (!v) {
