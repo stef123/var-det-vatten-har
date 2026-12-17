@@ -23,6 +23,7 @@ import { fetchNearby, TYPES, glyphSvg } from './heritage.js';
 import { findShoreCrossing, compareWithType } from './shoredating.js';
 import { loadPollen, nearestSites, siteKind } from './pollen.js';
 import { Diorama } from './diorama.js';
+import { fetchImages, mayHaveRockArtImages } from './shfa.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -814,6 +815,92 @@ function renderPlaces() {
   els.placesBody.innerHTML = html;
 }
 
+/* ── Bilder från platsen (SHFA via K-samsök) ─────────────────────────── */
+
+const photoCache = new Map();
+
+async function showPhotos(id, btn) {
+  const p = findPlace(id);
+  const out = els.placesBody.querySelector(`[data-photos="${cssId(id)}"]`);
+  if (!p || !out) return;
+  if (out.dataset.open === '1') {
+    out.dataset.open = '';
+    out.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  out.dataset.open = '1';
+  btn.setAttribute('aria-expanded', 'true');
+  out.innerHTML = '<span class="spinner"></span> Letar bilder i hällristningsarkivet …';
+  let r = photoCache.get(id);
+  if (!r) {
+    try {
+      r = await fetchImages(p);
+      photoCache.set(id, r);
+    } catch {
+      out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta bilder just nu.</p>`;
+      return;
+    }
+  }
+  out.innerHTML = photosHtml(p, r);
+}
+
+function photoBtn(ph, i, group) {
+  const who = [ph.byline, ph.year].filter(Boolean).join(' ');
+  const alt = `${ph.type}: ${ph.label}${who ? `, ${who}` : ''}`;
+  return `<button type="button" class="photo" data-act="photo" data-group="${group}" data-i="${i}"
+      data-large="${esc(ph.large || ph.src)}" data-cap="${esc(alt)}" data-lic="${esc(ph.license)}" data-page="${esc(ph.page || '')}">
+    <img src="${esc(ph.src)}" alt="${esc(alt)}" loading="lazy" decoding="async">
+    <span class="photo-type">${esc(ph.type)}</span>
+  </button>`;
+}
+
+function photosHtml(p, r) {
+  const MAX = 12;
+  if (!r.exact.length && !r.near.length) {
+    return `<div>${chipHtml('okant')}</div><p>Arkivet har inga öppna bilder från just den här platsen.</p>`;
+  }
+  let html = '';
+  if (r.exact.length) {
+    html += `<div class="photos-head">${chipHtml('matt')} <span>Från samma lämning (${esc(p.id)})</span></div>
+      <div class="photo-strip">${r.exact.slice(0, MAX).map((ph, i) => photoBtn(ph, i, 'e')).join('')}</div>`;
+  }
+  if (r.near.length) {
+    const n = Math.max(0, MAX - r.exact.length);
+    if (n) {
+      html += `<div class="photos-head">${chipHtml('osakert')} <span>I närheten, kanske en annan häll</span></div>
+        <div class="photo-strip">${r.near.slice(0, n).map((ph, i) => photoBtn(ph, i, 'n')).join('')}</div>`;
+    }
+  }
+  const shown = Math.min(MAX, r.exact.length + r.near.length);
+  const more = r.exact.length + r.near.length > shown ? ` Visar ${shown} av ${r.exact.length + r.near.length}.` : '';
+  html += `<p class="fine">Bilder: Svenskt hällristningsforskningsarkiv (Göteborgs universitet) via K-samsök. Tryck på en bild för fotograf och licens.${more}</p>`;
+  return html;
+}
+
+function openPhoto(b) {
+  let dlg = document.getElementById('photo-dialog');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'photo-dialog';
+    dlg.className = 'photo-dialog';
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg || e.target.closest('[data-close]')) dlg.close();
+    });
+    document.body.appendChild(dlg);
+  }
+  const page = b.dataset.page
+    ? ` · <a href="${esc(b.dataset.page)}" target="_blank" rel="noopener">Visa i arkivet</a>`
+    : '';
+  dlg.innerHTML = `<figure>
+      <img src="${esc(b.dataset.large)}" alt="${esc(b.dataset.cap)}">
+      <figcaption>${esc(b.dataset.cap)} · SHFA · ${esc(b.dataset.lic)}${page}</figcaption>
+    </figure>
+    <button type="button" class="btn" data-close>Stäng</button>`;
+  if (dlg.showModal) dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+
 function placeHtml(p) {
   const T = TYPES[p.type] || TYPES.ovrig;
   const ref = p.ref && !p.name.includes(p.ref) ? ` <span class="place-ref">${esc(p.ref)}</span>` : '';
@@ -830,6 +917,9 @@ function placeHtml(p) {
       ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>`
       : '';
   const shore = `<button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>`;
+  const photos = p.source === 'raa' && mayHaveRockArtImages(p)
+    ? `<button type="button" class="btn btn--small" data-act="photos" data-id="${p.id}">Bilder</button>`
+    : '';
   return `<li class="place" data-id="${p.id}">
     <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
     <div class="place-main">
@@ -838,7 +928,8 @@ function placeHtml(p) {
       <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
-      <div class="place-links">${go}${shore}${links.join('')}</div>
+      <div class="place-photos" data-photos="${p.id}"></div>
+      <div class="place-links">${go}${shore}${photos}${links.join('')}</div>
     </div>
   </li>`;
 }
@@ -854,6 +945,10 @@ async function onPlacesClick(e) {
     loadPlaces(2500);
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'photos') {
+    showPhotos(b.dataset.id, b);
+  } else if (act === 'photo') {
+    openPhoto(b);
   } else if (act === 'go') {
     const p = findPlace(b.dataset.id);
     if (!p) return;
