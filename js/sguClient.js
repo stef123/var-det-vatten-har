@@ -50,6 +50,20 @@ function bboxRadiusFor(bandM) {
   return Math.max(bandM + BBOX_MARGIN_M, MAP_CONTEXT_RADIUS_M);
 }
 
+/**
+ * Sökrutan låses till ett rutnät (ca 550 m) och görs lite större, så att
+ * närliggande platser (GPS-brus, tryck bredvid) ger exakt samma URL.
+ * Då kan service workern återanvända svaret i stället för att fråga SGU igen.
+ */
+const SNAP_LAT = 0.005; // ≈ 556 m
+const SNAP_LON = 0.01; // ≈ 580 m vid 58° N
+const SNAP_MARGIN_M = 700; // täcker avståndet från punkten till rutnätsmitten
+export function snappedBbox(point, radiusM) {
+  const lat = Math.round(point.lat / SNAP_LAT) * SNAP_LAT;
+  const lon = Math.round(point.lon / SNAP_LON) * SNAP_LON;
+  return bboxAroundPoint(lon, lat, radiusM + SNAP_MARGIN_M).map((v) => Number(v.toFixed(5)));
+}
+
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_FEATURES = 200;
 
@@ -141,7 +155,7 @@ export async function queryForYear(point, yearsBP, gpsAccuracyM = null) {
 
 async function doQuery(point, bucket, collection, bandM) {
   const searchRadiusM = bboxRadiusFor(bandM);
-  const [west, south, east, north] = bboxAroundPoint(point.lon, point.lat, searchRadiusM);
+  const [west, south, east, north] = snappedBbox(point, searchRadiusM);
   const baseUrl =
     `${SGU_BASE_URL}/collections/${collection}/items` +
     `?bbox=${west},${south},${east},${north}&limit=${MAX_FEATURES}`;
