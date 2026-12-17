@@ -10,7 +10,7 @@
  * hanteras av minnescachen i sguClient.js.
  */
 
-const CACHE_NAME = 'vatten-har-v8';
+const CACHE_NAME = 'vatten-har-v9';
 const APP_SHELL = [
   './',
   './index.html',
@@ -27,6 +27,7 @@ const APP_SHELL = [
   './js/certainty.js',
   './js/vegetation.js',
   './js/heritage.js',
+  './js/shoredating.js',
   './fonts/FiraSans-Regular.woff',
   './fonts/FiraSans-Medium.woff',
   './fonts/FiraSans-SemiBold.woff',

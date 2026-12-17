@@ -633,3 +633,18 @@ details[open] > summary .chev { transform: rotate(180deg); }
 @media (max-width: 899px) {
   .modes { width: auto; flex: 1 1 100%; margin-left: 52px; }
 }
+
+/* Resultat för en lämning: "Gå till tiden" och strandlinjedatering. */
+.place-then {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--ground);
+  border-radius: var(--r);
+  font-size: 1rem;
+}
+.place-then:empty { display: none; }
+.place-then p { margin: 0; }
+.place-then .pm { font-size: 0.85rem; }
+.place-then .btn { justify-self: start; margin-top: 4px; }

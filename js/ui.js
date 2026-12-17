@@ -20,6 +20,7 @@ import { LEVELS, shoreLevel, chipHtml, legendHtml } from './certainty.js';
 import { loadVegetation, vegetationFor, vegLevel } from './vegetation.js';
 import { bearingDeg, compassWord } from './geom.js';
 import { fetchNearby, TYPES, glyphSvg } from './heritage.js';
+import { findShoreCrossing, compareWithType } from './shoredating.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -760,6 +761,7 @@ function placeHtml(p) {
     T.bp != null
       ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>`
       : '';
+  const shore = `<button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>`;
   return `<li class="place" data-id="${p.id}">
     <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
     <div class="place-main">
@@ -767,7 +769,8 @@ function placeHtml(p) {
       <div class="place-meta">${p.name === p.typeLabel ? '' : `${esc(p.typeLabel)} · `}${directionWord(p)}${pos}</div>
       <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
       <div class="place-then" data-then="${p.id}"></div>
-      <div class="place-links">${go}${links.join('')}</div>
+      <div class="place-then" data-shore="${p.id}"></div>
+      <div class="place-links">${go}${shore}${links.join('')}</div>
     </div>
   </li>`;
 }
@@ -784,34 +787,102 @@ async function onPlacesClick(e) {
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
   } else if (act === 'go') {
-    const p = state.places.places.find((x) => x.id === b.dataset.id);
+    const p = findPlace(b.dataset.id);
     if (!p) return;
     const T = TYPES[p.type];
     stopPlay();
     setYear(T.bp);
-    const out = els.placesBody.querySelector(`[data-then="${p.id}"]`);
+    const out = els.placesBody.querySelector(`[data-then="${cssId(p.id)}"]`);
     out.innerHTML = '<span class="spinner"></span> Hur var det vid lämningen då?';
-    let r;
-    try {
-      r = await queryForYear({ lat: p.lat, lon: p.lon }, T.bp, null);
-    } catch {
-      r = { status: 'error' };
-    }
-    const word =
-      r.status === 'water' ? 'under vatten' :
-      r.status === 'ice' ? 'under is' :
-      r.status === 'land' ? 'på land' :
-      r.status === 'uncertain' ? 'vid strandkanten' : null;
+    const at = { lat: p.lat, lon: p.lon };
+    // Mitten av typens datering + början och slutet, för ett spann.
+    const [mid, early, late] = await Promise.all(
+      [T.bp, T.from, T.to].map((bp) => queryForYear(at, bp, null).catch(() => ({ status: 'error' })))
+    );
+    const word = describeAt(mid);
     if (!word) {
-      out.innerHTML = `${chipHtml('okant')} Vet inte hur det var vid lämningen då.`;
+      out.innerHTML = `<div>${chipHtml('okant')}</div><p>Vet inte hur det var vid lämningen då.</p>`;
       return;
     }
     // Dateringen och strandläget har var sin osäkerhet — den sämsta gäller.
-    const lvl = shoreLevel(r.status) === 'osakert' || T.level === 'osakert' ? 'osakert' : 'troligt';
-    let txt = `Kring ${formatYear(T.bp).replace('ca ', '')} låg lämningens plats ${word}`;
-    if (r.status === 'land' && r.distanceM != null) txt += `, ca ${fmtDist(r.distanceM).replace('ca ', '')} från stranden`;
-    out.innerHTML = `${chipHtml(lvl)} ${txt}.`;
+    const lvl = shoreLevel(mid.status) === 'osakert' || T.level === 'osakert' ? 'osakert' : 'troligt';
+    let html = `<div>${chipHtml(lvl)}</div><p><strong>Kring ${formatYear(T.bp).replace('ca ', '')} låg lämningens plats ${word}.</strong></p>`;
+    const e = describeAt(early), l = describeAt(late);
+    if (e && l) {
+      const per = `${formatYear(T.from)}–${formatYear(T.to).replace('ca ', '')}`;
+      html += e === l
+        ? `<p class="pm">Under hela den typiska perioden (${per}): ungefär samma, ${e}.</p>`
+        : `<p class="pm">Under den typiska perioden (${per}): från ${e} i början till ${l} i slutet.</p>`;
+    }
+    out.innerHTML = html;
+  } else if (act === 'shore') {
+    const p = findPlace(b.dataset.id);
+    if (!p) return;
+    const T = TYPES[p.type];
+    const out = els.placesBody.querySelector(`[data-shore="${cssId(p.id)}"]`);
+    b.disabled = true;
+    out.innerHTML = '<span class="spinner"></span> Letar efter när stranden passerade platsen … (hämtar ca 1–3 MB)';
+    const at = { lat: p.lat, lon: p.lon };
+    const c = await findShoreCrossing(async (bp) => {
+      try {
+        return (await queryForYear(at, bp, null)).status;
+      } catch {
+        return 'error';
+      }
+    });
+    b.disabled = false;
+    out.innerHTML = shoreDatingHtml(c, T);
+    const jump = out.querySelector('[data-jump]');
+    if (jump) jump.addEventListener('click', () => { stopPlay(); setYear(Number(jump.dataset.jump)); });
   }
+}
+
+function findPlace(id) {
+  return state.places && state.places.places.find((x) => x.id === id);
+}
+
+function cssId(id) {
+  return CSS.escape(id);
+}
+
+/** Kort beskrivning av läget vid en plats i ett SGU-svar. */
+function describeAt(r) {
+  if (!r) return null;
+  if (r.status === 'water') return 'under vatten';
+  if (r.status === 'ice') return 'under is';
+  if (r.status === 'uncertain') return 'vid strandkanten';
+  if (r.status === 'land') return r.distanceM != null ? `${fmtDist(r.distanceM)} från stranden` : 'på land, långt från stranden';
+  return null;
+}
+
+function shoreDatingHtml(c, T) {
+  if (c.kind === 'unknown') return `<div>${chipHtml('okant')}</div><p>Modellen kunde inte svara för den här platsen.</p>`;
+  if (c.kind === 'never_shore') {
+    return `<div>${chipHtml('troligt')}</div><p>${
+      c.reason === 'ice'
+        ? 'Platsen gick direkt från inlandsis till land. Den låg ovanför högsta kustlinjen och har aldrig legat vid havet.'
+        : 'Platsen har varit land sedan istiden och har inte legat vid havet.'
+    }</p><p class="pm">Den kan ha legat vid en sjö eller å som modellen inte visar.</p>`;
+  }
+  const span = `${formatYear(c.from)}–${formatYear(c.to).replace('ca ', '')}`;
+  let html = `<div>${chipHtml('osakert')}</div>
+    <p><strong>Stranden passerade platsen kring ${formatYear(c.bp).replace('ca ', '')}</strong></p>
+    <p class="pm">Någon gång ${span}: dateringen bakom modellen kan avvika ±${TIME_UNCERTAINTY_YEARS} år.</p>`;
+  const cmp = compareWithType(c, T);
+  if (cmp === 'match') {
+    html += `<p>Det stämmer med hur ${T.plural.toLowerCase()} brukar dateras (${T.span}). Lämningen kan ha
+      legat vid stranden när den kom till.</p>`;
+  } else if (cmp === 'shore_earlier') {
+    html += `<p>Det är <em>tidigare</em> än ${T.plural.toLowerCase()} brukar dateras (${T.span}). Stranden hade
+      troligen redan dragit sig undan, eller så låg lämningen vid en sjö eller å.</p>`;
+  } else if (cmp === 'shore_later') {
+    html += `<p>Det är <em>senare</em> än ${T.plural.toLowerCase()} brukar dateras (${T.span}). Då borde platsen ha
+      legat under vatten. Antingen är lämningen yngre än typen brukar vara, eller så stämmer modellen dåligt här.</p>`;
+  }
+  html += `<p class="pm">Metoden förutsätter att lämningen gjordes vid stranden. Den visar senaste gången
+    stranden passerade; i södra Sverige kan det ha skett flera gånger.</p>
+    <button type="button" class="btn btn--small" data-jump="${c.bp}">Visa i kärnan</button>`;
+  return html;
 }
 
 function esc(s) {
