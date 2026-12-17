@@ -1,0 +1,154 @@
+/**
+ * map.js — Karta (Leaflet + OpenStreetMap).
+ *
+ *  - Tryck på kartan ⇒ välj plats (callback onPick).
+ *  - Visar vald plats med en stor, tydlig nål (syns i solljus).
+ *  - Ritar SGU-polygonerna för vald period: hav/sjö i blått, inlandsis i vitt.
+ *
+ * Leaflet laddas från CDN. Saknas det (offline, CDN-fel) ska appen ändå gå
+ * att använda med GPS — se HistoryMap.available().
+ */
+
+import { kindOf } from './sguClient.js';
+import { glyphSvg } from './heritage.js';
+
+const SWEDEN_VIEW = { center: [62.3, 16.5], zoom: 5 };
+const PLACE_ZOOM = 13;
+
+// Samma säkerhetsgrammatik som borrkärnan: fyllt = troligt, randig zon = osäkert.
+const STYLE = {
+  // Ingen kantlinje: en heldragen linje betyder "uppmätt" i appens grammatik.
+  water: { stroke: false, weight: 0, fillColor: '#2e6c9e', fillOpacity: 0.45 },
+  ice: { stroke: false, weight: 0, fillColor: '#f4f6f7', fillOpacity: 0.8 },
+};
+const ZONE = { color: '#b5451b', opacity: 0.5, fill: false, lineCap: 'butt', dashArray: '5 5' };
+
+export class HistoryMap {
+  /** @returns {boolean} om Leaflet finns laddat */
+  static available() {
+    return typeof window !== 'undefined' && typeof window.L === 'object' && !!window.L.map;
+  }
+
+  /**
+   * @param {HTMLElement} el
+   * @param {{onPick:(p:{lat:number,lon:number})=>void}} opts
+   */
+  constructor(el, { onPick }) {
+    const L = window.L;
+    this.L = L;
+    this.onPick = onPick;
+
+    this.map = L.map(el, {
+      preferCanvas: true, // stora polygoner ritas snabbare på canvas
+      zoomControl: true,
+      attributionControl: true,
+    }).setView(SWEDEN_VIEW.center, SWEDEN_VIEW.zoom);
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution:
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · ' +
+        'Forntida vatten: <a href="https://www.sgu.se">SGU</a>',
+    }).addTo(this.map);
+
+    this.dataLayer = L.geoJSON(null, {
+      style: (f) => (kindOf(f) === 'is' ? STYLE.ice : STYLE.water),
+      interactive: false,
+    }).addTo(this.map);
+    // Osäker strandzon: kanten ritad lika bred som zonen (±band meter), randig.
+    this.zoneLayer = L.geoJSON(null, {
+      style: () => ({ ...ZONE, weight: this.zoneWeight() }),
+      interactive: false,
+    }).addTo(this.map);
+    this.bandM = 0;
+    this.map.on('zoomend', () => this.zoneLayer.setStyle({ ...ZONE, weight: this.zoneWeight() }));
+
+    this.marker = null;
+    this.accuracyCircle = null;
+
+    this.map.on('click', (e) => this.onPick({ lat: e.latlng.lat, lon: e.latlng.lng }));
+  }
+
+  /**
+   * Visa vald plats.
+   * @param {{lat:number, lon:number}} point
+   * @param {{accuracy?:number|null, fly?:boolean}} [opts]
+   */
+  setPoint(point, { accuracy = null, fly = true } = {}) {
+    const L = this.L;
+    const latlng = [point.lat, point.lon];
+    if (!this.marker) {
+      this.marker = L.marker(latlng, {
+        icon: L.divIcon({
+          className: 'map-pin',
+          html: '<div class="map-pin-dot"></div>',
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+        }),
+        keyboard: false,
+        interactive: false,
+      }).addTo(this.map);
+    } else {
+      this.marker.setLatLng(latlng);
+    }
+
+    if (this.accuracyCircle) {
+      this.accuracyCircle.remove();
+      this.accuracyCircle = null;
+    }
+    if (accuracy && accuracy > 15) {
+      this.accuracyCircle = L.circle(latlng, {
+        radius: accuracy,
+        color: '#1f1c18',
+        weight: 1,
+        fillOpacity: 0.08,
+        interactive: false,
+      }).addTo(this.map);
+    }
+
+    if (fly) {
+      this.map.setView(latlng, Math.max(this.map.getZoom(), PLACE_ZOOM));
+    }
+  }
+
+  /** Fornlämningar som små symboler (positionen är uppmätt). */
+  showPlaces(places = []) {
+    const L = this.L;
+    if (!this.placeLayer) this.placeLayer = L.layerGroup().addTo(this.map);
+    this.placeLayer.clearLayers();
+    for (const p of places) {
+      L.marker([p.lat, p.lon], {
+        icon: L.divIcon({ className: 'map-place', html: glyphSvg(p.type, 22), iconSize: [32, 32], iconAnchor: [16, 16] }),
+        title: p.name,
+        keyboard: false,
+      })
+        .bindTooltip(p.name, { direction: 'top', offset: [0, -14] })
+        .addTo(this.placeLayer);
+    }
+  }
+
+  /** Linjebredd i px som motsvarar 2 × bandM i verkligheten vid aktuell zoom. */
+  zoneWeight() {
+    if (!this.bandM) return 0;
+    const lat = this.map.getCenter().lat;
+    const mPerPx = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, this.map.getZoom() + 8);
+    return Math.max(2, Math.min(60, (2 * this.bandM) / mPerPx));
+  }
+
+  /** Rita polygonerna för vald period (ersätter tidigare) + osäker strandzon. */
+  showFeatures(features, bandM = 0) {
+    this.bandM = bandM;
+    this.dataLayer.clearLayers();
+    this.zoneLayer.clearLayers();
+    if (features && features.length) {
+      const fc = { type: 'FeatureCollection', features };
+      this.dataLayer.addData(fc);
+      if (bandM) this.zoneLayer.addData(fc);
+    }
+  }
+
+  /** Anropa när kartans storlek ändrats (t.ex. efter layoutbyte). */
+  refreshSize() {
+    this.map.invalidateSize();
+  }
+}

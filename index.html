@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Var det vatten här?</title>
+  <meta name="description" content="Se hur platsen där du står såg ut förr — hav, is eller land, skog och träd — och hur säkert vi vet det. Bygger på öppna data från SGU och LandClim." />
+  <meta name="theme-color" content="#dfe3e1" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="preload" href="fonts/FiraSans-Regular.woff" as="font" type="font/woff" crossorigin />
+  <link rel="preload" href="fonts/Bitter-var.woff" as="font" type="font/woff" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/proj4@2.9.2/dist/proj4.min.js"></script>
+</head>
+<body>
+  <!-- Ikoner (egna, samma linjetjocklek) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4 M12 18v4 M2 12h4 M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7z M13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <h1 class="brand">Var det vatten här?</h1>
+    <div class="modes" role="tablist" aria-label="Läge">
+      <button type="button" role="tab" id="tab-camera" aria-controls="stage" aria-selected="false">
+        <svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg>Kamera
+      </button>
+      <button type="button" role="tab" id="tab-map" aria-controls="stage" aria-selected="true">
+        <svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Karta
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Scenen: kamera eller karta -->
+    <section id="stage" class="stage" data-mode="map" role="tabpanel" aria-label="Platsen">
+      <div id="map" class="map"></div>
+      <p id="map-hint" class="stage-hint">Tryck på kartan för att välja en plats</p>
+      <div id="map-fallback" class="map-fallback" hidden>
+        <p>Kartan kunde inte laddas. Använd <strong>Min plats</strong> i stället.</p>
+      </div>
+
+      <div id="camera" class="camera" hidden>
+        <video id="cam-video" playsinline muted autoplay></video>
+        <canvas id="cam-canvas" aria-hidden="true"></canvas>
+        <div id="cam-start" class="cam-start">
+          <p>Titta ut över platsen. Kameran visar åt vilket håll stranden låg och hur säkert det är.</p>
+          <button id="cam-start-btn" type="button" class="btn btn--primary">
+            <svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg>Starta kameran
+          </button>
+        </div>
+        <p id="cam-caption" class="cam-caption" aria-live="polite"></p>
+        <button id="cam-veg" type="button" class="cam-veg" hidden></button>
+      </div>
+
+      <button id="locate-btn" type="button" class="btn btn--float">
+        <svg class="ico" aria-hidden="true"><use href="#i-locate"/></svg><span>Min plats</span>
+      </button>
+    </section>
+    <p id="place-line" class="place-line" aria-live="polite">Söker din plats …</p>
+
+    <!-- Svaret -->
+    <section id="answer" class="answer" aria-live="polite" aria-atomic="true">
+      <p class="answer-empty">Välj en plats, så visar vi hur det såg ut där.</p>
+    </section>
+
+    <!-- Platsens borrkärna = tidslinjen -->
+    <section class="corepanel" aria-labelledby="core-title">
+      <div class="corepanel-head">
+        <h2 id="core-title" class="vh">Platsens borrkärna</h2>
+        <p class="year"><span id="year-label">Idag</span> <span id="year-sub" class="year-sub"></span></p>
+      </div>
+
+      <div class="core-wrap">
+        <div class="core-svg"></div>
+        <div class="core-band" aria-hidden="true"></div>
+        <div class="core-marker" aria-hidden="true"><span class="core-marker-label"></span></div>
+        <input type="range" id="year-slider" class="core-range" min="0" max="13500" step="100" value="13500"
+          aria-label="Tid: vänster är istidens slut, höger är idag" />
+      </div>
+      <div class="core-axis" aria-hidden="true">
+        <span style="left:11.48%">10 000 f.Kr.</span>
+        <span style="left:48.52%">5 000 f.Kr.</span>
+        <span style="left:85.56%">Kr.f.</span>
+        <span style="left:100%">Idag</span>
+      </div>
+
+      <div class="core-controls">
+        <button id="step-back" type="button" class="btn btn--icon" aria-label="Längre bakåt i tiden">
+          <svg class="ico" aria-hidden="true"><use href="#i-left"/></svg>
+        </button>
+        <button id="play-btn" type="button" class="btn btn--primary btn--grow">
+          <svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Borra i tiden</span>
+        </button>
+        <button id="step-fwd" type="button" class="btn btn--icon" aria-label="Närmare idag">
+          <svg class="ico" aria-hidden="true"><use href="#i-right"/></svg>
+        </button>
+      </div>
+
+      <div id="era-chips" class="eras" role="group" aria-label="Hoppa till en tidsperiod"></div>
+
+      <div class="legend-strip">
+        <div id="legend-chips" class="legend-chips"></div>
+        <details class="legend-more">
+          <summary>Vad betyder mönstren?<svg class="ico chev" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <div id="legend-full"></div>
+          <p>Varje lager i kärnan är ett stickprov ur modellen vart tusende år, ritat ±500 år brett,
+            lika brett som osäkerheten i dateringarna. På kartan är den randiga kanten den osäkra strandzonen.</p>
+        </details>
+      </div>
+      <p id="core-note" class="fine"></p>
+    </section>
+
+    <!-- Fornlämningar i närheten -->
+    <section class="places" aria-labelledby="places-title">
+      <h2 id="places-title">Fornlämningar i närheten</h2>
+      <div id="places-filter" class="places-filter" role="group" aria-label="Visa typ"></div>
+      <div id="places-body"><p class="answer-empty">Välj en plats först.</p></div>
+    </section>
+
+    <!-- Skog och träd -->
+    <section class="veg" aria-labelledby="veg-title">
+      <h2 id="veg-title">Skog och träd</h2>
+      <div id="veg-body"></div>
+    </section>
+
+    <footer class="foot">
+      <p>Hav, sjöar och is: <a href="https://resource.sgu.se/dokument/produkter/oppnadata/strandforskjutningsmodell-oppnadata-beskrivning.pdf" target="_blank" rel="noopener">SGU:s Strandförskjutningsmodell</a>
+        (Påsse &amp; Daniels 2015), CC BY 4.0.
+        Skog och träd: <a href="https://doi.org/10.1594/PANGAEA.937075" target="_blank" rel="noopener">LandClim II / REVEALS</a>
+        (Fyfe m.fl. 2022; Githumbi m.fl. 2022), CC BY 4.0.
+        Fornlämningar: Riksantikvarieämbetets Kulturmiljöregister (öppen visningstjänst); reserv: OpenStreetMap-bidragsgivare (ODbL).
+        Karta © OpenStreetMap.</p>
+      <p>Allt du ser om forntiden är modeller byggda på mätningar. Appen visar alltid hur säker bilden är.</p>
+    </footer>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

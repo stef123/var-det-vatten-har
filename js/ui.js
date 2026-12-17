@@ -1,0 +1,808 @@
+/**
+ * ui.js — Binder ihop appen: lägen (kamera/karta), plats, borrkärnan (tiden),
+ * svaret, skog och träd.
+ *
+ * Bärande princip: osäkerhet är en del av svaret. Allt som visas om forntiden
+ * får en säkerhetsnivå (certainty.js), i ord och mönster, aldrig bara färg.
+ * Inga återvändsgränder: nekad GPS ⇒ tryck på kartan; nekad kamera ⇒ kartan.
+ */
+
+import { getPosition } from './geo.js';
+import { wgs84ToSweref99TM, isProbablyInSweden } from './proj.js';
+import { queryForYear } from './sguClient.js';
+import { GPS_ACCURACY_CAP_M } from './uncertainty.js';
+import { formatYear, formatYearBP, TIME_UNCERTAINTY_YEARS } from './time.js';
+import { ERAS, periodName, eraForBP } from './eras.js';
+import { HistoryMap } from './map.js';
+import { CameraView } from './camera.js';
+import { Core, CORE_SAMPLES, MAX_BP } from './core.js';
+import { LEVELS, shoreLevel, chipHtml, legendHtml } from './certainty.js';
+import { loadVegetation, vegetationFor, vegLevel } from './vegetation.js';
+import { bearingDeg, compassWord } from './geom.js';
+import { fetchNearby, TYPES, glyphSvg } from './heritage.js';
+
+const DEBOUNCE_MS = 150;
+const STEP_YEARS = 500;
+const PLAY_FRAME_MS = 1300;
+const CORE_CONCURRENCY = 2;
+
+const state = {
+  point: null,
+  source: null, // 'gps' | 'map'
+  accuracy: null,
+  inSweden: false,
+  sweref: null,
+  yearsBP: 0,
+  result: null,
+  mode: 'map',
+  camera: null,
+  cameraOk: false,
+  playing: false,
+  veg: null,
+  placeSeq: 0,
+  places: null, // {status, places, radiusM}
+  placeFilter: 'sevarda',
+  placeLimit: 8,
+};
+
+let els = {};
+let map = null;
+let core = null;
+let debounceTimer = null;
+let querySeq = 0;
+
+// ── Init ───────────────────────────────────────────────────────────────
+
+export function init() {
+  const $ = (id) => document.getElementById(id);
+  els = {
+    stage: $('stage'),
+    tabCamera: $('tab-camera'),
+    tabMap: $('tab-map'),
+    map: $('map'),
+    mapHint: $('map-hint'),
+    mapFallback: $('map-fallback'),
+    camera: $('camera'),
+    camVideo: $('cam-video'),
+    camCanvas: $('cam-canvas'),
+    camStart: $('cam-start'),
+    camStartBtn: $('cam-start-btn'),
+    camCaption: $('cam-caption'),
+    camVeg: $('cam-veg'),
+    locateBtn: $('locate-btn'),
+    placeLine: $('place-line'),
+    answer: $('answer'),
+    yearLabel: $('year-label'),
+    yearSub: $('year-sub'),
+    range: $('year-slider'),
+    stepBack: $('step-back'),
+    stepFwd: $('step-fwd'),
+    playBtn: $('play-btn'),
+    eraChips: $('era-chips'),
+    legendChips: $('legend-chips'),
+    legendFull: $('legend-full'),
+    coreNote: $('core-note'),
+    vegBody: $('veg-body'),
+    placesBody: $('places-body'),
+    placesFilter: $('places-filter'),
+  };
+
+  core = new Core(document.querySelector('.core-wrap'), els.range);
+
+  els.legendChips.innerHTML = ['troligt', 'osakert', 'okant', 'matt'].map((k) => chipHtml(k)).join('');
+  els.legendFull.innerHTML = legendHtml();
+
+  buildEras();
+  initMap();
+
+  els.tabCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
+  els.tabMap.addEventListener('click', () => setMode('map'));
+  els.camStartBtn.addEventListener('click', () => startCamera());
+  els.locateBtn.addEventListener('click', () => locate({ auto: false }));
+  els.camVeg.addEventListener('click', () =>
+    document.querySelector('.veg').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  );
+
+  els.range.addEventListener('input', () => {
+    stopPlay();
+    setYear(MAX_BP - Number(els.range.value), { query: false });
+  });
+  els.range.addEventListener('change', () => refreshResultDebounced());
+  els.stepBack.addEventListener('click', () => {
+    stopPlay();
+    setYear(Math.min(MAX_BP, state.yearsBP + STEP_YEARS));
+  });
+  els.stepFwd.addEventListener('click', () => {
+    stopPlay();
+    setYear(Math.max(0, state.yearsBP - STEP_YEARS));
+  });
+  els.playBtn.addEventListener('click', () => (state.playing ? stopPlay() : play()));
+
+  els.placesFilter.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-filter]');
+    if (!b) return;
+    state.placeFilter = b.dataset.filter;
+    state.placeLimit = 8;
+    renderPlaces();
+  });
+  els.placesBody.addEventListener('click', onPlacesClick);
+
+  loadVegetation().then((v) => {
+    state.veg = v;
+    renderVeg();
+  });
+
+  setYear(0, { query: false });
+  renderVeg();
+  locate({ auto: true });
+}
+
+function initMap() {
+  if (!HistoryMap.available()) {
+    els.mapFallback.hidden = false;
+    els.mapHint.hidden = true;
+    return;
+  }
+  try {
+    map = new HistoryMap(els.map, { onPick: (p) => setPoint(p, 'map', null) });
+  } catch (err) {
+    console.error('[karta]', err);
+    map = null;
+    els.mapFallback.hidden = false;
+    els.mapHint.hidden = true;
+  }
+}
+
+function buildEras() {
+  els.eraChips.innerHTML = ERAS.map(
+    (e) => `<button type="button" class="era" data-bp="${e.bp}" aria-pressed="false">${e.label}</button>`
+  ).join('');
+  els.eraChips.addEventListener('click', (e) => {
+    const b = e.target.closest('.era');
+    if (!b) return;
+    stopPlay();
+    setYear(Number(b.dataset.bp));
+  });
+}
+
+// ── Lägen: kamera / karta ──────────────────────────────────────────────
+
+function setMode(mode, { fromGesture = false } = {}) {
+  state.mode = mode;
+  els.stage.dataset.mode = mode;
+  els.tabCamera.setAttribute('aria-selected', String(mode === 'camera'));
+  els.tabMap.setAttribute('aria-selected', String(mode === 'map'));
+  els.camera.hidden = mode !== 'camera';
+  if (mode === 'camera') {
+    // Har kameran fungerat förut kan den startas direkt på klicket.
+    if (state.cameraOk && fromGesture) startCamera();
+    else if (!state.camera) els.camStart.hidden = false;
+  } else {
+    stopCamera();
+    if (map) setTimeout(() => map.refreshSize(), 0);
+  }
+}
+
+async function startCamera() {
+  if (state.camera) return;
+  const cam = new CameraView({ video: els.camVideo, canvas: els.camCanvas, caption: els.camCaption });
+  try {
+    els.camStart.hidden = true;
+    await cam.start();
+    state.camera = cam;
+    state.cameraOk = true;
+    cam.setResult(state.result, guideFor(state.result));
+    cam.setPlaces(state.places ? state.places.places : []);
+  } catch (err) {
+    cam.stop();
+    state.camera = null;
+    els.camStart.hidden = false;
+    els.camStart.querySelector('p').textContent =
+      'Kameran kunde inte starta. Tillåt kameran i webbläsarens inställningar, eller använd kartan.';
+  }
+}
+
+function stopCamera() {
+  if (state.camera) state.camera.stop();
+  state.camera = null;
+}
+
+// ── Plats ──────────────────────────────────────────────────────────────
+
+async function locate({ auto }) {
+  els.locateBtn.disabled = true;
+  els.locateBtn.querySelector('span').textContent = 'Söker …';
+  try {
+    const pos = await getPosition();
+    setPoint({ lat: pos.latitude, lon: pos.longitude }, 'gps', pos.accuracy);
+    // På plats ⇒ kameran är det naturliga läget.
+    if (auto) setMode('camera');
+  } catch (err) {
+    if (state.point) {
+      if (!auto) flashPlace(err.message);
+    } else {
+      els.placeLine.textContent = map
+        ? 'Vi hittade inte din position. Tryck på kartan för att välja en plats.'
+        : err.message;
+    }
+  } finally {
+    els.locateBtn.disabled = false;
+    els.locateBtn.querySelector('span').textContent = 'Min plats';
+  }
+}
+
+function setPoint(point, source, accuracy) {
+  stopPlay();
+  state.placeSeq++;
+  state.point = point;
+  state.source = source;
+  state.accuracy = source === 'gps' ? accuracy : null;
+  state.inSweden = isProbablyInSweden(point.lat, point.lon);
+  state.sweref = state.inSweden ? safeSweref(point) : null;
+  state.result = null;
+  if (map) map.setPoint(point, { accuracy: state.accuracy, fly: source === 'gps' });
+  els.mapHint.hidden = true;
+  renderPlace();
+
+  if (!state.inSweden) {
+    core.reset('idle');
+    if (map) map.showFeatures([]);
+    els.answer.innerHTML = `<div class="answer-main"><div class="sample" data-status="no_data"></div>
+      <div><div class="answer-word">Utanför</div><div class="answer-meta">${chipHtml('okant')}</div></div></div>
+      <p class="answer-text">Modellen täcker bara Sverige. Välj en plats i Sverige.</p>`;
+    renderVeg();
+    return;
+  }
+  refreshResult();
+  fillCore();
+  renderVeg();
+  loadPlaces(1000);
+}
+
+function renderPlace() {
+  if (!state.point) return;
+  if (state.source === 'gps') {
+    let t = `Din plats${state.accuracy ? ` (GPS ±${Math.round(state.accuracy)} m)` : ''}`;
+    if (state.accuracy > GPS_ACCURACY_CAP_M) {
+      t += '. Positionen är osäker, gå gärna ut i det fria och tryck Min plats igen.';
+    }
+    els.placeLine.innerHTML = `<span>${t}</span>${chipHtml('matt')}`;
+  } else {
+    els.placeLine.textContent = 'Vald plats på kartan';
+  }
+}
+
+function flashPlace(text) {
+  els.placeLine.textContent = text;
+  setTimeout(renderPlace, 6000);
+}
+
+function safeSweref(p) {
+  try {
+    return wgs84ToSweref99TM(p.lat, p.lon);
+  } catch {
+    return null;
+  }
+}
+
+// ── Borrkärnan: hämta stickprov vart tusende år ────────────────────────
+
+async function fillCore() {
+  const seq = state.placeSeq;
+  const saveData = navigator.connection && navigator.connection.saveData;
+  if (saveData) {
+    core.reset('idle');
+    els.coreNote.textContent =
+      'Sparläge för data är på. Tryck Borra i tiden för att hämta hela kärnan (ca 2–4 MB).';
+    return;
+  }
+  els.coreNote.textContent = '';
+  core.reset('pending');
+  const queue = [...CORE_SAMPLES];
+  const worker = async () => {
+    while (queue.length && seq === state.placeSeq) {
+      const bp = queue.shift();
+      await loadLayer(bp, seq);
+    }
+  };
+  await Promise.all(Array.from({ length: CORE_CONCURRENCY }, worker));
+}
+
+async function loadLayer(bp, seq = state.placeSeq) {
+  core.setLayer(bp, 'loading');
+  let r;
+  try {
+    r = await fetchResult(bp);
+  } catch {
+    r = { status: 'error' };
+  }
+  if (seq === state.placeSeq) core.setLayer(bp, r);
+  return r;
+}
+
+// ── Tid ────────────────────────────────────────────────────────────────
+
+function setYear(bp, { query = true } = {}) {
+  bp = Math.max(0, Math.min(MAX_BP, Math.round(bp / 100) * 100));
+  state.yearsBP = bp;
+  els.range.value = MAX_BP - bp;
+
+  const main = bp <= 1 ? 'Idag' : formatYear(bp);
+  const sub = bp <= 1 ? 'modellens nutid' : `± ${TIME_UNCERTAINTY_YEARS} år · ${periodName(bp)}`;
+  els.yearLabel.textContent = main;
+  els.yearSub.textContent = sub;
+  els.range.setAttribute('aria-valuetext', bp <= 1 ? 'Idag' : `${main}, ${periodName(bp)}`);
+  core.setSelected(bp, bp <= 1 ? 'Idag' : main.replace('ca ', ''));
+
+  els.stepBack.disabled = bp >= MAX_BP;
+  els.stepFwd.disabled = bp <= 0;
+  const active = eraForBP(bp);
+  for (const c of els.eraChips.querySelectorAll('.era')) {
+    c.setAttribute('aria-pressed', String(!!active && Number(c.dataset.bp) === active.bp));
+  }
+  renderVeg();
+  if (query) refreshResultDebounced();
+}
+
+// ── Svaret ─────────────────────────────────────────────────────────────
+
+function refreshResultDebounced() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(refreshResult, DEBOUNCE_MS);
+}
+
+function fetchResult(bp) {
+  return queryForYear(state.point, bp, state.source === 'gps' ? state.accuracy : null);
+}
+
+async function refreshResult() {
+  if (!state.point || !state.inSweden) return;
+  const seq = ++querySeq;
+  els.answer.classList.add('is-loading');
+  if (!state.result) els.answer.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Hämtar …</p>';
+  let r;
+  try {
+    r = await fetchResult(state.yearsBP);
+  } catch {
+    r = { status: 'error' };
+  }
+  if (seq !== querySeq) return;
+  showResult(r);
+}
+
+function showResult(r) {
+  els.answer.classList.remove('is-loading');
+  state.result = r;
+  renderAnswer(r);
+  if (map && r.status !== 'error') map.showFeatures(r.features || [], r.bandM || 0);
+  if (state.camera) state.camera.setResult(r, guideFor(r));
+}
+
+function guideFor(r) {
+  if (!r || !r.nearest || r.distanceM == null || !state.point) return null;
+  const target = r.status === 'water' ? 'land' : r.status === 'ice' ? 'iskant' : 'strand';
+  return {
+    bearing: bearingDeg(state.point.lon, state.point.lat, r.nearest.lon, r.nearest.lat),
+    distanceM: r.distanceM,
+    bandM: r.bandM || 50,
+    target,
+  };
+}
+
+const WORDS = {
+  water: { hav: 'Hav', issjö: 'Issjö', sjö: 'Sjö' },
+  ice: 'Is',
+  land: 'Land',
+  uncertain: 'Strandkant',
+  no_data: 'Vet inte',
+  error: 'Fel',
+};
+
+function answerText(r) {
+  switch (r.status) {
+    case 'water':
+      if (r.kind === 'issjö') return 'Här låg en jättestor sjö som dämdes upp av inlandsisen.';
+      if (r.kind === 'sjö') return 'Här låg en sjö.';
+      return 'Här var det hav. Du hade behövt en båt.';
+    case 'ice':
+      return 'Här låg inlandsisen. Allt var täckt av is.';
+    case 'land':
+      return 'Här var det torrt land.';
+    case 'uncertain':
+      return 'Ungefär här gick strandkanten. Om du stod i vattnet eller på land kan modellen inte avgöra.';
+    case 'no_data':
+      return 'Modellen har inga uppgifter för den här platsen.';
+    default:
+      return 'Vi kunde inte hämta uppgifterna just nu.';
+  }
+}
+
+function renderAnswer(r) {
+  const st = r.status;
+  const word = st === 'water' ? WORDS.water[r.kind] || 'Vatten' : WORDS[st] || 'Vet inte';
+  const bp = r.bucket != null ? (r.bucket <= 1 ? 0 : r.bucket) : state.yearsBP;
+  const when = bp <= 1 ? 'idag (enligt modellen)' : `${formatYear(bp)} ± ${TIME_UNCERTAINTY_YEARS} år`;
+  const level = st === 'error' ? 'okant' : shoreLevel(st);
+
+  let html = `
+    <div class="answer-main">
+      <div class="sample" data-status="${st}" aria-hidden="true"></div>
+      <div>
+        <div class="answer-word">${word}</div>
+        <div class="answer-meta">${chipHtml(level)}<span>${when}</span></div>
+      </div>
+    </div>
+    <p class="answer-text">${answerText(r)}</p>`;
+
+  if (st === 'error') {
+    html += `<button type="button" class="btn" id="retry">Försök igen</button>`;
+  } else {
+    html += howDoWeKnow(r, bp, level, distanceLine(r));
+  }
+  els.answer.innerHTML = html;
+  const retry = document.getElementById('retry');
+  if (retry) retry.addEventListener('click', refreshResult);
+}
+
+function distanceLine(r) {
+  const d = r.distanceM;
+  const dir =
+    r.nearest && state.point
+      ? ` åt ${compassWord(bearingDeg(state.point.lon, state.point.lat, r.nearest.lon, r.nearest.lat))}`
+      : '';
+  const pm = r.bandM ? ` <span class="pm">(±\u00a0${r.bandM}\u00a0m)</span>` : '';
+  switch (r.status) {
+    case 'water':
+      return d != null ? `Närmaste land: ${fmtDist(d)}${dir}${pm}` : null;
+    case 'ice':
+      return d != null ? `Iskanten: ${fmtDist(d)}${dir}${pm}` : null;
+    case 'land':
+      return d != null
+        ? `Närmaste strand: ${fmtDist(d)}${dir}${pm}`
+        : `Mer än ${fmtDist(r.searchRadiusM || 3000)} till närmaste vatten.`;
+    case 'uncertain':
+      return `Strandkanten låg inom ±\u00a0${r.bandM}\u00a0m härifrån.`;
+    default:
+      return null;
+  }
+}
+
+function howDoWeKnow(r, bp, level, dist) {
+  let p = dist ? `<p class="answer-dist">${dist}</p>` : '';
+  p += `<p><strong>${LEVELS[level].label}:</strong> ${LEVELS[level].desc}</p>`;
+  p += `<p>Svaret kommer från SGU:s strandförskjutningsmodell. Den bygger på hundratals daterade
+    strandlinjer, en modell för landhöjningen och en höjdmodell med 50 m rutor. Därför räknar vi med
+    en osäker strandzon på ± ${r.bandM || 50} m${state.source === 'gps' ? ' (modellen plus din GPS)' : ''}.</p>`;
+  if (bp > 1) {
+    p += `<p>Årtalet kan avvika upp till ca ${TIME_UNCERTAINTY_YEARS} år, eftersom dateringarna bakom modellen
+      är osäkra. Vetenskapligt: ${formatYearBP(bp)}.</p>`;
+  }
+  if (r.kind === 'sjö') p += `<p>Mindre sjöar är extra ungefärliga i modellen.</p>`;
+  if (r.note) p += `<p>${r.note}</p>`;
+  if (state.sweref) {
+    p += `<p class="tech">SWEREF 99 TM ${Math.round(state.sweref.x)}, ${Math.round(state.sweref.y)} ·
+      ${state.point.lat.toFixed(5)}, ${state.point.lon.toFixed(5)}</p>`;
+  }
+  return `<details><summary>Avstånd och hur vi vet det<svg class="ico chev" aria-hidden="true"><use href="#i-down"/></svg></summary>${p}</details>`;
+}
+
+function fmtDist(m) {
+  const nf = (n, d = 0) => new Intl.NumberFormat('sv-SE', { maximumFractionDigits: d }).format(n);
+  if (m < 950) return `ca ${nf(Math.max(10, Math.round(m / 10) * 10))} m`;
+  return `ca ${nf(m / 1000, 1)} km`;
+}
+
+// ── Borra genom tiden (uppspelning) ────────────────────────────────────
+
+async function play() {
+  if (!state.point || !state.inSweden) {
+    flashPlace('Välj en plats först: tryck på kartan eller på Min plats.');
+    return;
+  }
+  state.playing = true;
+  const seq = ++querySeq;
+  els.playBtn.setAttribute('aria-pressed', 'true');
+  els.playBtn.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg><span>Pausa</span>';
+
+  for (const bp of CORE_SAMPLES) {
+    if (!state.playing || seq !== querySeq) break;
+    const t0 = performance.now();
+    setYear(bp, { query: false });
+    const r = await loadLayer(bp);
+    if (!state.playing || seq !== querySeq) break;
+    showResult(r);
+    const wait = PLAY_FRAME_MS - (performance.now() - t0);
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+  }
+  if (seq === querySeq) resetPlay();
+}
+
+function stopPlay() {
+  if (!state.playing) return;
+  querySeq++;
+  resetPlay();
+}
+
+function resetPlay() {
+  state.playing = false;
+  els.playBtn.setAttribute('aria-pressed', 'false');
+  els.playBtn.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Borra i tiden</span>';
+}
+
+// ── Skog och träd ──────────────────────────────────────────────────────
+
+function pct(x) {
+  return Math.round(Math.max(0, Math.min(1, x)) * 100);
+}
+
+function barHtml(label, latin, mean, se, neighbour, fill = 'var(--layer-land)') {
+  const lo = Math.max(0, mean - 2 * se);
+  const hi = Math.min(1, mean + 2 * se);
+  const level = vegLevel(mean, se, neighbour);
+  return `<div class="bar-row">
+    <div class="bar-label"><span>${label}${latin ? ` <i>${latin}</i>` : ''}</span>
+      <span class="bar-value">ca ${pct(mean)} % <span class="pm">(${pct(lo)}–${pct(hi)}\u00a0%)</span></span></div>
+    <div class="bar-track" role="img" aria-label="${label}: ungefär ${pct(mean)} procent, troligen mellan ${pct(lo)} och ${pct(hi)} procent. ${LEVELS[level].label}.">
+      <div class="bar-fill" style="width:${pct(mean)}%;background:${fill}"></div>
+      <div class="bar-range" style="left:${pct(lo)}%;width:${Math.max(1, pct(hi) - pct(lo))}%"></div>
+    </div>
+    <div>${chipHtml(level)}</div>
+  </div>`;
+}
+
+function vegEmpty(text) {
+  return `<div class="veg-empty">${chipHtml('okant')}<p>${text}</p></div>`;
+}
+
+/** Skog = vintergröna (ET) + lövfällande träd (ST); felen läggs ihop kvadratiskt. */
+function forestOf(lct) {
+  const xs = ['ET', 'ST'].filter((k) => lct[k]);
+  if (!xs.length) return null;
+  return [
+    xs.reduce((a, k) => a + lct[k][0], 0),
+    Math.sqrt(xs.reduce((a, k) => a + lct[k][1] ** 2, 0)),
+  ];
+}
+
+/** Liten etikett i kameran. */
+function renderCamVeg(res) {
+  const b = els.camVeg;
+  if (!b) return;
+  if (!state.point || !state.veg) {
+    b.hidden = true;
+    return;
+  }
+  b.hidden = false;
+  if (!res || res.status !== 'ok') {
+    b.innerHTML = `<span>Skog</span>${chipHtml('okant')}`;
+    return;
+  }
+  const f = forestOf(res.lct);
+  if (!f) {
+    b.innerHTML = `<span>Skog</span>${chipHtml('okant')}`;
+    return;
+  }
+  b.innerHTML = `<span>Skog ca ${pct(f[0])} %</span>${chipHtml(vegLevel(f[0], f[1], res.neighbour))}`;
+}
+
+function renderVeg() {
+  if (!els.vegBody) return;
+  const v = state.veg;
+  if (!v) {
+    els.vegBody.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Laddar …</p>';
+    return;
+  }
+  if (!v.available) {
+    renderCamVeg(null);
+    els.vegBody.innerHTML = vegEmpty(
+      'Skogsdatan är inte inlagd i appen ännu. Tills den finns visar vi inga siffror alls, hellre det än påhittade.'
+    );
+    return;
+  }
+  if (!state.point) {
+    els.vegBody.innerHTML = '<p class="answer-empty">Välj en plats först.</p>';
+    return;
+  }
+  const res = vegetationFor(v, state.point, state.yearsBP);
+  renderCamVeg(res);
+  if (res.status === 'no_window') {
+    els.vegBody.innerHTML = vegEmpty(
+      res.tooOld
+        ? 'Pollendatan räcker ca 11 700 år bakåt (till ca 9 750 f.Kr.). För den här tiden vet vi inte hur skogen såg ut.'
+        : 'Inget tidsfönster i pollendatan täcker just den här tiden.'
+    );
+    return;
+  }
+  if (res.status === 'no_cell') {
+    els.vegBody.innerHTML = vegEmpty(
+      'Det finns inga pollenprover nära den här platsen för den här tiden, så vi vet inte hur skogen såg ut här.'
+    );
+    return;
+  }
+
+  const forest = forestOf(res.lct);
+  const open = res.lct.OL || null;
+  let html = '';
+  if (res.neighbour) {
+    html += `<p class="veg-warn">${chipHtml('osakert')} Här finns inga egna pollenprover. Siffrorna kommer från
+      närmaste område med data, ca ${Math.round(res.distanceKm / 10) * 10} km bort.</p>`;
+  }
+  html += '<div class="bars">';
+  if (forest) html += barHtml('Skog', '', forest[0], forest[1], res.neighbour);
+  if (open) html += barHtml('Öppen mark', '', open[0], open[1], res.neighbour, 'var(--ochre)');
+  html += '</div>';
+  if (res.trees.length) {
+    html += '<h3 class="veg-sub">Vanligaste träden</h3><div class="bars">';
+    for (const t of res.trees) html += barHtml(t.sv, t.latin, t.mean, t.se, res.neighbour);
+    html += '</div>';
+  }
+  if (res.crops.length) {
+    html += '<h3 class="veg-sub">Spår av odling</h3><div class="bars">';
+    for (const t of res.crops) html += barHtml(t.sv, t.latin, t.mean, t.se, res.neighbour, 'var(--ochre)');
+    html += '</div>';
+  }
+  const w = res.window;
+  const span = w.from <= 1700
+    ? `${formatYear(w.from)}–${w.to <= 1 ? 'ca 1950' : formatYear(w.to).replace('ca ', '')}`
+    : `${formatYear(w.from)}–${formatYear(w.to).replace('ca ', '')}`;
+  const local =
+    state.result && (state.result.status === 'water' || state.result.status === 'ice')
+      ? ' Just här var det vatten eller is; siffrorna gäller landet runt omkring.'
+      : '';
+  html += `<p class="veg-note">Pollenbaserad uppskattning för ett område på ca 100 × 100 km, inte just den här
+    platsen, för perioden ${span}${span.endsWith('.') ? '' : '.'} Det randiga fältet är spannet (± 2 standardfel).${local}
+    Källa: LandClim II / REVEALS (Fyfe m.fl. 2022).</p>`;
+  els.vegBody.innerHTML = html;
+}
+
+// ── Fornlämningar i närheten ───────────────────────────────────────────
+
+const SEVARDA = ['runsten', 'hallristning', 'dos', 'ganggrift', 'hallkista', 'skeppssattning', 'gravhog', 'rose',
+  'stensattning', 'gravfalt', 'fornborg', 'boplats'];
+const FILTERS = [
+  { key: 'sevarda', label: 'Sevärda', types: SEVARDA },
+  { key: 'runsten', label: 'Runristningar', types: ['runsten'] },
+  { key: 'hallristning', label: 'Hällristningar', types: ['hallristning'] },
+  { key: 'gravar', label: 'Gravar', types: ['dos', 'ganggrift', 'hallkista', 'gravhog', 'rose', 'stensattning', 'gravfalt', 'skeppssattning'] },
+  { key: 'boplats', label: 'Boplatser', types: ['boplats'] },
+  { key: 'borgar', label: 'Fornborgar', types: ['fornborg'] },
+  { key: 'allt', label: 'Allt', types: null },
+];
+
+async function loadPlaces(radiusM) {
+  const seq = state.placeSeq;
+  const point = state.point;
+  state.places = null;
+  els.placesBody.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Letar efter fornlämningar …</p>';
+  const res = await fetchNearby(point, radiusM);
+  if (seq !== state.placeSeq) return;
+  state.places = res;
+  if (map) map.showPlaces(res.places.filter((p) => p.type !== 'ovrig').slice(0, 300));
+  if (state.camera) state.camera.setPlaces(res.places);
+  renderPlaces();
+}
+
+function directionWord(p) {
+  return `${fmtDist(p.distanceM)} åt ${compassWord(p.bearing)}`;
+}
+
+function renderPlaces() {
+  const r = state.places;
+  if (!r) return;
+  // Filter (visa bara de som finns).
+  const counts = {};
+  for (const p of r.places) counts[p.type] = (counts[p.type] || 0) + 1;
+  els.placesFilter.innerHTML = FILTERS.filter((f) => !f.types || f.types.some((t) => counts[t]))
+    .map(
+      (f) =>
+        `<button type="button" class="era" data-filter="${f.key}" aria-pressed="${state.placeFilter === f.key}">${f.label} <span class="count">${
+          f.types ? f.types.reduce((a, t) => a + (counts[t] || 0), 0) : r.places.length
+        }</span></button>`
+    )
+    .join('');
+
+  if (r.status === 'error') {
+    els.placesBody.innerHTML = `<div class="veg-empty">${chipHtml('okant')}<p>Kunde inte hämta fornlämningar just nu.</p>
+      <button type="button" class="btn" data-act="retry">Försök igen</button></div>`;
+    return;
+  }
+  const f = FILTERS.find((x) => x.key === state.placeFilter) || FILTERS[0];
+  const list = r.places.filter((p) => !f.types || f.types.includes(p.type));
+  const km = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 }).format(r.radiusM / 1000);
+
+  let html = '';
+  if (!list.length) {
+    html += `<div class="veg-empty">${chipHtml('okant')}<p>Inga registrerade lämningar av den här sorten inom ${km} km.
+      Det kan ändå finnas lämningar som ingen har hittat eller registrerat än.</p></div>`;
+  } else {
+    html += '<ol class="place-list">';
+    for (const p of list.slice(0, state.placeLimit)) html += placeHtml(p);
+    html += '</ol>';
+    if (list.length > state.placeLimit) {
+      html += `<button type="button" class="btn" data-act="more">Visa fler (${list.length - state.placeLimit})</button>`;
+    }
+  }
+  if (r.radiusM < 2500) {
+    html += `<button type="button" class="btn btn--quiet" data-act="wider">Sök längre bort (ca 2,5 km)</button>`;
+  }
+  html += r.source === 'osm'
+    ? `<p class="veg-note">Riksantikvarieämbetet svarade inte, så det här är ett <strong>urval</strong> från
+      OpenStreetMap inom ${km} km. Positionerna är ${chipHtml('matt')} punkter; åldern är den <em>typiska</em> för lämningstypen.</p>`
+    : `<p class="veg-note">Alla registrerade lämningar inom ${km} km ur Riksantikvarieämbetets Kulturmiljöregister
+      (samma data som Fornsök). Positionerna är ${chipHtml('matt')} med registrets lägesosäkerhet. Åldern är den
+      <em>typiska</em> för lämningstypen, inte den enskilda lämningens. Allt är inte hittat än.</p>`;
+  els.placesBody.innerHTML = html;
+}
+
+function placeHtml(p) {
+  const T = TYPES[p.type] || TYPES.ovrig;
+  const ref = p.ref && !p.name.includes(p.ref) ? ` <span class="place-ref">${esc(p.ref)}</span>` : '';
+  const links = [];
+  if (p.registry && p.registry.url) links.push(`<a href="${p.registry.url}" target="_blank" rel="noopener">Fornsök</a>`);
+  else if (p.registry) links.push(`<span>RAÄ ${esc(p.registry.ref)}</span>`);
+  if (p.osmUrl) links.push(`<a href="${p.osmUrl}" target="_blank" rel="noopener">OpenStreetMap</a>`);
+  const pos = p.errorM != null ? ` <span class="pm">(läge ±\u00a0${Math.max(1, p.errorM)}\u00a0m)</span>` : '';
+  const maybe = p.bedomning === 'Möjlig fornlämning'
+    ? `<div class="place-date">${chipHtml('osakert')} <span>Möjlig fornlämning, behöver utredas</span></div>`
+    : '';
+  const go =
+    T.bp != null
+      ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>`
+      : '';
+  return `<li class="place" data-id="${p.id}">
+    <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
+    <div class="place-main">
+      <div class="place-name">${esc(p.name)}${ref}</div>
+      <div class="place-meta">${p.name === p.typeLabel ? '' : `${esc(p.typeLabel)} · `}${directionWord(p)}${pos}</div>
+      <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
+      <div class="place-then" data-then="${p.id}"></div>
+      <div class="place-links">${go}${links.join('')}</div>
+    </div>
+  </li>`;
+}
+
+async function onPlacesClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'more') {
+    state.placeLimit += 8;
+    renderPlaces();
+  } else if (act === 'wider') {
+    loadPlaces(2500);
+  } else if (act === 'retry') {
+    loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'go') {
+    const p = state.places.places.find((x) => x.id === b.dataset.id);
+    if (!p) return;
+    const T = TYPES[p.type];
+    stopPlay();
+    setYear(T.bp);
+    const out = els.placesBody.querySelector(`[data-then="${p.id}"]`);
+    out.innerHTML = '<span class="spinner"></span> Hur var det vid lämningen då?';
+    let r;
+    try {
+      r = await queryForYear({ lat: p.lat, lon: p.lon }, T.bp, null);
+    } catch {
+      r = { status: 'error' };
+    }
+    const word =
+      r.status === 'water' ? 'under vatten' :
+      r.status === 'ice' ? 'under is' :
+      r.status === 'land' ? 'på land' :
+      r.status === 'uncertain' ? 'vid strandkanten' : null;
+    if (!word) {
+      out.innerHTML = `${chipHtml('okant')} Vet inte hur det var vid lämningen då.`;
+      return;
+    }
+    // Dateringen och strandläget har var sin osäkerhet — den sämsta gäller.
+    const lvl = shoreLevel(r.status) === 'osakert' || T.level === 'osakert' ? 'osakert' : 'troligt';
+    let txt = `Kring ${formatYear(T.bp).replace('ca ', '')} låg lämningens plats ${word}`;
+    if (r.status === 'land' && r.distanceM != null) txt += `, ca ${fmtDist(r.distanceM).replace('ca ', '')} från stranden`;
+    out.innerHTML = `${chipHtml(lvl)} ${txt}.`;
+  }
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+}
