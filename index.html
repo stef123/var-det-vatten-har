@@ -158,14 +158,51 @@
     </section>
 
     <footer class="foot">
-      <p>Hav, sjöar och is: <a href="https://resource.sgu.se/dokument/produkter/oppnadata/strandforskjutningsmodell-oppnadata-beskrivning.pdf" target="_blank" rel="noopener">SGU:s Strandförskjutningsmodell</a>
-        (Påsse &amp; Daniels 2015), CC BY 4.0.
-        Skog och träd: <a href="https://doi.org/10.1594/PANGAEA.937075" target="_blank" rel="noopener">LandClim II / REVEALS</a>
-        (Fyfe m.fl. 2022; Githumbi m.fl. 2022), CC BY 4.0.
-        Fornlämningar: Riksantikvarieämbetets Kulturmiljöregister (öppen visningstjänst); reserv: OpenStreetMap-bidragsgivare (ODbL).
-        Karta © OpenStreetMap.</p>
       <p>Allt du ser om forntiden är modeller byggda på mätningar. Appen visar alltid hur säker bilden är.</p>
+      <p>Data: SGU, LandClim II, Neotoma, Riksantikvarieämbetet, Svenskt hällristningsforskningsarkiv och OpenStreetMap.</p>
+      <p><button type="button" class="linkbtn" id="sources-open">Källor och licenser</button></p>
     </footer>
+
+    <dialog id="sources-dialog" class="sources-dialog" aria-labelledby="sources-title">
+      <div class="sources-head">
+        <h2 id="sources-title">Källor och licenser</h2>
+        <button type="button" class="btn btn--small" data-close>Stäng</button>
+      </div>
+      <p class="fine">Appen visar modeller och mätningar från forskare och myndigheter. Här är var allt kommer ifrån.</p>
+
+      <h3>Hav, sjöar och inlandsis</h3>
+      <p>Sveriges geologiska undersökning (SGU), <a href="https://resource.sgu.se/dokument/produkter/oppnadata/strandforskjutningsmodell-oppnadata-beskrivning.pdf" target="_blank" rel="noopener">Strandförskjutningsmodell (öppna data)</a>. CC BY 4.0. Hämtas direkt från SGU:s API.</p>
+      <p class="ref">Påsse, T. &amp; Daniels, J. (2015). <i>Past shore-level and sea-level displacements</i>. SGU Rapporter och meddelanden 137. Sveriges geologiska undersökning.</p>
+
+      <h3>Skog, öppen mark och trädslag</h3>
+      <p>LandClim II, pollenbaserad rekonstruktion av vegetationen med REVEALS-modellen. CC BY 4.0. Förbakad i appen.</p>
+      <p class="ref">Fyfe, R. M., Githumbi, E., Trondman, A.-K., Mazier, F., Nielsen, A. B., Poska, A., Sugita, S., Woodbridge, J., LandClimII contributors &amp; Gaillard, M.-J. (2021). <i>A full Holocene record of transient gridded vegetation cover in Europe</i> [dataset]. PANGAEA. <a href="https://doi.org/10.1594/PANGAEA.937075" target="_blank" rel="noopener">doi:10.1594/PANGAEA.937075</a></p>
+      <p class="ref">Githumbi, E., m.fl. (2022). European pollen-based REVEALS land-cover reconstructions for the Holocene: methodology, mapping and potentials. <i>Earth System Science Data</i>, 14(4), 1581–1619. <a href="https://doi.org/10.5194/essd-14-1581-2022" target="_blank" rel="noopener">doi:10.5194/essd-14-1581-2022</a></p>
+      <p class="ref">Sugita, S. (2007). Theory of quantitative reconstruction of vegetation I: pollen from large sites REVEALS regional vegetation composition. <i>The Holocene</i>, 17(2), 229–241. <a href="https://doi.org/10.1177/0959683607075837" target="_blank" rel="noopener">doi:10.1177/0959683607075837</a></p>
+      <p class="fine">Skogsridån i kameran och träden i 3D bygger på samma siffror. Täthet och trädslag kommer från datan, men var varje träd står är påhittat.</p>
+
+      <h3>Pollenprover (belägg)</h3>
+      <p>Neotoma Paleoecology Database, inklusive European Pollen Database. Uttag via api.neotomadb.org 2026-12-17, förbakat i appen. Varje prov länkas med sin egen DOI. CC BY 4.0.</p>
+      <p class="ref">Williams, J. W., Grimm, E. C., Blois, J. L., m.fl. (2018). The Neotoma Paleoecology Database, a multiproxy, international, community-curated data resource. <i>Quaternary Research</i>, 89, 156–177. <a href="https://doi.org/10.1017/qua.2017.105" target="_blank" rel="noopener">doi:10.1017/qua.2017.105</a></p>
+      <p class="ref">Fyfe, R. M., de Beaulieu, J.-L., Binney, H., m.fl. (2009). The European Pollen Database: past efforts and current activities. <i>Vegetation History and Archaeobotany</i>, 18(5), 417–424. <a href="https://doi.org/10.1007/s00334-009-0215-9" target="_blank" rel="noopener">doi:10.1007/s00334-009-0215-9</a></p>
+
+      <h3>Fornlämningar</h3>
+      <p>Riksantikvarieämbetet, Kulturmiljöregistret, CC0. Lämningarna hittas via RAÄ:s öppna visningstjänst, och "Mer om lämningen" hämtas från samma register via K-samsök. Mer om varje lämning finns i <a href="https://app.raa.se/open/fornsok/" target="_blank" rel="noopener">Fornsök</a>. Registret är inte rättsligt bindande och visar bara lämningar som har hittats och registrerats.</p>
+      <p>Reserv när RAÄ inte svarar: © OpenStreetMap-bidragsgivare, ODbL.</p>
+      <p class="fine">Lämningarnas ålder anges inte i registret. Appen uppskattar den utifrån lämningstypen.</p>
+
+      <h3>Bilder av hällristningar</h3>
+      <p><a href="https://www.gu.se/shfa" target="_blank" rel="noopener">Svenskt hällristningsforskningsarkiv (SHFA)</a>, Göteborgs universitet, via <a href="https://kulturarvsdata.se/" target="_blank" rel="noopener">K-samsök</a> (Riksantikvarieämbetet). Bara bilder med öppen licens visas. Fotograf, år och licens står vid varje bild.</p>
+
+      <h3>Terräng i 3D</h3>
+      <p>Terrain Tiles (Mapzen/Tilezen) via AWS Open Data. Höjddata bland annat från SRTM och GMTED2010 (U.S. Geological Survey) och EU-DEM (Copernicus, Europeiska unionen). En grov global modell, inte Lantmäteriets.</p>
+
+      <h3>Bakgrundskarta</h3>
+      <p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bidragsgivare</a>, ODbL.</p>
+
+      <h3>Programvara och typsnitt</h3>
+      <p>Leaflet (BSD-2), proj4js (MIT) och three.js (MIT), via jsDelivr. Typsnitten Fira Sans och Bitter (SIL Open Font License).</p>
+    </dialog>
   </main>
   </div>
   </div>

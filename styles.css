@@ -723,3 +723,56 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .cam-start { z-index: 6; }
 .cam-start:not([hidden]) ~ .cam-veg,
 .cam-start:not([hidden]) ~ .cam-forest { display: none; }
+
+/* ── Källor och licenser (modal) ────────────────────────────────────── */
+.linkbtn {
+  padding: 0; border: 0; background: none; color: var(--ink); font: inherit;
+  font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  min-height: 44px;
+}
+.sources-dialog {
+  width: min(94vw, 680px); max-height: 88vh; padding: 0 18px 18px;
+  border: var(--rule); border-radius: var(--r); background: var(--surface); color: var(--ink);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.sources-dialog::backdrop { background: rgba(31, 28, 24, .72); }
+.sources-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 14px 0 10px; background: var(--surface); border-bottom: 1px solid var(--clay-pale);
+}
+.sources-head h2 { margin: 0; font-size: 1.45rem; line-height: 1.15; }
+.sources-dialog h3 { margin: 18px 0 6px; font-size: 1.02rem; }
+.sources-dialog p { margin: 0 0 8px; line-height: 1.45; }
+.sources-dialog .ref { font-size: .9rem; padding-left: 14px; text-indent: -14px; color: var(--ink-2); }
+.sources-dialog a { color: var(--ink); overflow-wrap: anywhere; }
+
+/* ── Mer om lämningen ───────────────────────────────────────────────── */
+.place-vis {
+  display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 2px;
+  font: 600 .9rem var(--ui); color: var(--ink);
+}
+.place-vis[hidden] { display: none; }
+.place-vis::before {
+  content: ""; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--ink); background: var(--ink);
+}
+.place-vis[data-vis="ej_synlig"]::before { background: transparent; border-style: dotted; }
+.place-vis[data-vis="vatten"]::before { background: var(--layer-water); border-color: var(--layer-water); }
+.place-hint:empty { display: none; }
+.place-info:empty { display: none; }
+.place-info {
+  margin: 10px 0 4px; padding: 10px 12px; border-left: 3px solid var(--clay);
+  background: var(--ground);
+}
+.detail-text { margin: 0 0 10px; line-height: 1.5; white-space: pre-line; }
+.detail-dl { margin: 0 0 10px; font-size: .95rem; }
+.detail-dl dt { font-weight: 600; margin-top: 8px; }
+.detail-dl dt:first-child { margin-top: 0; }
+.detail-dl dd { margin: 0; }
+@media (min-width: 900px) {
+  .detail-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .detail-dl dt { margin-top: 0; }
+}
+.detail-src { margin: 0 0 8px; font-size: .9rem; }
+.detail-src summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.detail-src p { margin: 6px 0; color: var(--ink-2); }

@@ -1,7 +1,7 @@
 /**
  * vegetation.js — Skog och trädslag från LandClim II / REVEALS.
  *
- * Källa: Fyfe m.fl. 2022, PANGAEA.937075 (CC BY 4.0); metod: Githumbi m.fl.
+ * Källa: Fyfe m.fl. 2021, PANGAEA.937075 (CC BY 4.0); metod: Githumbi m.fl.
  * 2022, ESSD 14:1581. Pollenbaserad rekonstruktion av vegetationstäcke i
  * rutor om 1° × 1° (≈ 100 km) för 25 tidsfönster under de senaste 11 700 åren,
  * med standardfel per ruta, taxon och fönster.

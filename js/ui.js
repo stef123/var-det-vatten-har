@@ -25,6 +25,7 @@ import { loadPollen, nearestSites, siteKind } from './pollen.js';
 import { Diorama } from './diorama.js';
 import { fetchImages, mayHaveRockArtImages } from './shfa.js';
 import { forestModel, speciesText } from './forest.js';
+import { raaUuid, fetchDetail, visibilityOf, periodsMentioned } from './raaDetail.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -121,6 +122,15 @@ export function init() {
   els.tabCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
   els.tabMap.addEventListener('click', () => setMode('map'));
   els.tab3d.addEventListener('click', () => setMode('3d'));
+  const srcDlg = document.getElementById('sources-dialog');
+  document.getElementById('sources-open').addEventListener('click', () => {
+    if (srcDlg.showModal) srcDlg.showModal();
+    else srcDlg.setAttribute('open', '');
+  });
+  srcDlg.addEventListener('click', (e) => {
+    // Stäng med knappen, eller genom att trycka utanför rutan.
+    if (e.target === srcDlg || e.target.closest('[data-close]')) srcDlg.close();
+  });
   els.camStartBtn.addEventListener('click', () => startCamera());
   els.locateBtn.addEventListener('click', () => locate({ auto: false }));
   els.camVeg.addEventListener('click', () =>
@@ -761,7 +771,7 @@ function renderVegCore() {
       : '';
   html += `<p class="veg-note">Pollenbaserad uppskattning för ett område på ca 100 × 100 km, inte just den här
     platsen, för perioden ${span}${span.endsWith('.') ? '' : '.'} Det randiga fältet är spannet (± 2 standardfel).${local}
-    Källa: LandClim II / REVEALS (Fyfe m.fl. 2022).</p>`;
+    Källa: LandClim II / REVEALS (Fyfe m.fl. 2021).</p>`;
   els.vegBody.innerHTML = html;
 }
 
@@ -842,6 +852,124 @@ function renderPlaces() {
       (samma data som Fornsök). Positionerna är ${chipHtml('matt')} med registrets lägesosäkerhet. Åldern är den
       <em>typiska</em> för lämningstypen, inte den enskilda lämningens. Allt är inte hittat än.</p>`;
   els.placesBody.innerHTML = html;
+  observePlaceDetails();
+}
+
+/* ── Mer om lämningen (Kulturmiljöregistret via K-samsök) ─────────────── */
+
+let detailObserver = null;
+const detailQueue = [];
+let detailActive = 0;
+
+/** Hämta detaljer bara för kort som syns på skärmen, högst två åt gången. */
+function observePlaceDetails() {
+  if (detailObserver) detailObserver.disconnect();
+  const cards = [...els.placesBody.querySelectorAll('li.place[data-uuid]')];
+  if (!cards.length) return;
+  const run = () => {
+    while (detailActive < 2 && detailQueue.length) {
+      const li = detailQueue.shift();
+      detailActive++;
+      fetchDetail(li.dataset.uuid)
+        .then((d) => fillCardDetail(li, d))
+        .catch(() => {})
+        .finally(() => {
+          detailActive--;
+          run();
+        });
+    }
+  };
+  if (!('IntersectionObserver' in window)) {
+    detailQueue.push(...cards.slice(0, 8));
+    run();
+    return;
+  }
+  detailObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      detailObserver.unobserve(e.target);
+      detailQueue.push(e.target);
+    }
+    run();
+  }, { rootMargin: '200px' });
+  cards.forEach((c) => detailObserver.observe(c));
+}
+
+const VIS_TEXT = {
+  synlig: 'Synlig ovan mark',
+  ej_synlig: 'Syns inte ovan mark',
+  vatten: 'Under vatten',
+};
+
+function periodHtml(per) {
+  const span = `${formatYear(1950 - per.from).replace('ca ', '')}–${formatYear(1950 - per.to).replace('ca ', '')}`;
+  return `<div class="place-date">${chipHtml('osakert')} <span>Beskrivningen nämner <strong>${esc(per.label)}</strong>${per.questioned ? ' (med frågetecken)' : ''}, ca ${span}</span></div>`;
+}
+
+/** Fyll i det lilla på kortet: synlighet och perioder i beskrivningen. */
+function fillCardDetail(li, d) {
+  if (!li.isConnected) return;
+  const vis = visibilityOf(d);
+  const slot = li.querySelector('.place-vis');
+  if (slot && vis) {
+    slot.textContent = VIS_TEXT[vis];
+    slot.dataset.vis = vis;
+    slot.hidden = false;
+  }
+  const hint = li.querySelector('.place-hint');
+  const per = periodsMentioned(d.beskrivning);
+  if (hint && per.length) hint.innerHTML = per.map(periodHtml).join('');
+}
+
+function detailHtml(d) {
+  const rows = [];
+  if (d.beskrivning) rows.push(`<p class="detail-text">${esc(d.beskrivning)}</p>`);
+  const dl = [];
+  if (d.terrang) dl.push(['Terräng', d.terrang]);
+  if (d.orientering) dl.push(['Hitta dit', d.orientering]);
+  if (d.aktualitet) dl.push(['Status', d.aktualitet]);
+  if (d.skadestatus) dl.push(['Skador', d.skadestatus]);
+  if (d.undersokning) dl.push(['Undersökt', d.undersokning]);
+  const where = [d.socken && `${d.socken} socken`, d.kommun && `${d.kommun} kommun`, d.landskap].filter(Boolean).join(', ');
+  if (where) dl.push(['Plats', where]);
+  if (dl.length) {
+    rows.push(`<dl class="detail-dl">${dl.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
+  }
+  if (d.kallor.length) {
+    rows.push(`<details class="detail-src"><summary>Skriftliga källor (${d.kallor.length})</summary>${d.kallor.map((k) => `<p>${esc(k)}</p>`).join('')}</details>`);
+  }
+  const meta = [
+    'Källa: Riksantikvarieämbetet, Kulturmiljöregistret via K-samsök',
+    d.license,
+    d.lastChanged && `senast ändrad ${d.lastChanged}`,
+  ].filter(Boolean).join(' · ');
+  rows.push(`<p class="fine">${esc(meta)}. Beskrivningarna är inte kvalitetssäkrade.</p>`);
+  return rows.join('');
+}
+
+async function showDetail(id, btn) {
+  const p = findPlace(id);
+  const out = els.placesBody.querySelector(`[data-info="${cssId(id)}"]`);
+  if (!p || !out) return;
+  if (out.dataset.open === '1') {
+    out.dataset.open = '';
+    out.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.textContent = 'Mer om lämningen';
+    return;
+  }
+  out.dataset.open = '1';
+  btn.setAttribute('aria-expanded', 'true');
+  btn.textContent = 'Visa mindre';
+  out.innerHTML = '<span class="spinner"></span> Hämtar uppgifterna från registret …';
+  try {
+    const d = await fetchDetail(raaUuid(p));
+    out.innerHTML = detailHtml(d);
+    const li = out.closest('li.place');
+    if (li) fillCardDetail(li, d);
+  } catch {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta uppgifterna just nu. Prova Fornsök-länken.</p>`;
+  }
 }
 
 /* ── Bilder från platsen (SHFA via K-samsök) ─────────────────────────── */
@@ -946,19 +1074,26 @@ function placeHtml(p) {
       ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>`
       : '';
   const shore = `<button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>`;
+  const uuid = p.source === 'raa' ? raaUuid(p) : null;
+  const info = uuid
+    ? `<button type="button" class="btn btn--small" data-act="info" data-id="${p.id}" aria-expanded="false">Mer om lämningen</button>`
+    : '';
   const photos = p.source === 'raa' && mayHaveRockArtImages(p)
     ? `<button type="button" class="btn btn--small" data-act="photos" data-id="${p.id}">Bilder</button>`
     : '';
-  return `<li class="place" data-id="${p.id}">
+  return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
     <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
     <div class="place-main">
       <div class="place-name">${esc(p.name)}${ref}</div>
       <div class="place-meta">${p.name === p.typeLabel ? '' : `${esc(p.typeLabel)} · `}${directionWord(p)}${pos}</div>
+      <div class="place-vis" hidden></div>
       <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
+      <div class="place-hint"></div>
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
       <div class="place-photos" data-photos="${p.id}"></div>
-      <div class="place-links">${go}${shore}${photos}${links.join('')}</div>
+      <div class="place-info" data-info="${p.id}"></div>
+      <div class="place-links">${info}${go}${shore}${photos}${links.join('')}</div>
     </div>
   </li>`;
 }
@@ -974,6 +1109,8 @@ async function onPlacesClick(e) {
     loadPlaces(2500);
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'info') {
+    showDetail(b.dataset.id, b);
   } else if (act === 'photos') {
     showPhotos(b.dataset.id, b);
   } else if (act === 'photo') {
