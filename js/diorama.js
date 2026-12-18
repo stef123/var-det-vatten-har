@@ -15,6 +15,38 @@
 
 import { polygonRings } from './geom.js';
 import { kindOf } from './sguClient.js';
+import { rng, seedFor, pickSpecies, heightOf } from './forest.js';
+
+/** Träden i 3D är förstorade, annars syns de inte på 5 km. */
+export const TREE_ENLARGE = 4;
+const TREE_HEIGHT_M = 22; // typisk höjd för ett vuxet "normalträd"
+const TREE_CANDIDATES = 7000;
+const TREE_COLOR = { gran: 0x2e4a2e, tall: 0x55602f, bjork: 0x7f9c4c, lov: 0x4c7431, buske: 0x6c8a3c, en: 0x2f4a30 };
+
+/**
+ * Trädplatser på terrängen (ren logik, testbar): fasta kandidatpunkter per
+ * plats; en kandidat bär träd om slumptalet < skogsandelen och marken ligger
+ * säkert ovanför vattennivån (ovanför det osäkra bandet).
+ * @param {(px:number,py:number)=>number} heightAt höjd (m) i utsnittets pixlar
+ */
+export function terrainTrees(point, model, heightAt, est, crop, n = TREE_CANDIDATES) {
+  if (!model || model.status !== 'ok') return [];
+  const r = rng(seedFor(point) ^ 0x9e3779b9);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const px = r() * (crop - 1);
+    const py = r() * (crop - 1);
+    const u = r();
+    const v = r();
+    const s = 0.75 + r() * 0.5;
+    if (u >= model.forest) continue;
+    const h = heightAt(px, py);
+    if (est && h <= est.level + est.delta) continue;
+    const sp = pickSpecies(model.species, v);
+    if (sp) out.push({ px, py, h, s, species: sp });
+  }
+  return out;
+}
 
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
@@ -220,8 +252,80 @@ export class Diorama {
     const u = this.mesh.material.uniforms;
     u.uLevel.value = est.level;
     u.uDelta.value = est.delta;
-    this.onStatus(statusText(est, result));
+    this._buildTrees();
+    this.onStatus(statusText(est, result, this.forest));
     this._render();
+  }
+
+  /** Skogsmodell (forestModel) — ritas som träd på marken. */
+  setForest(model) {
+    this.forest = model;
+    if (!this.mesh) return;
+    this._buildTrees();
+    if (this.est) this.onStatus(statusText(this.est, this.result, model));
+    this._render();
+  }
+
+  _buildTrees() {
+    const THREE = this.THREE;
+    if (!THREE || !this.scene) return;
+    for (const m of this.treeMeshes || []) {
+      this.scene.remove(m);
+      m.dispose && m.dispose();
+    }
+    this.treeMeshes = [];
+    if (!this.forest || this.forest.status !== 'ok' || !this.est) return;
+    if (this.result && this.result.status === 'ice') return;
+    const { h } = this.hm;
+    const trees = terrainTrees(this.point, this.forest, (px, py) => sample(h, px, py), this.est, CROP);
+    if (!trees.length) return;
+    if (!this.treeGeo) {
+      // Kon för barrträd/en, "klot" på stam för lövträd. Foten i y = 0, höjd 1.
+      const cone = new THREE.ConeGeometry(0.28, 1, 6);
+      cone.translate(0, 0.5, 0);
+      const ball = new THREE.IcosahedronGeometry(0.34, 0);
+      ball.translate(0, 0.62, 0);
+      this.treeGeo = { cone, ball };
+      this.scene.add(new THREE.HemisphereLight(0xf3f5f3, 0x434845, 1.1));
+      const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+      sun.position.set(-0.5, 1, 0.4);
+      this.scene.add(sun);
+    }
+    const mpp = metersPerPixel(this.point.lat);
+    const groups = new Map();
+    for (const t of trees) {
+      const k = `${t.species.group}|${t.species.level === 'troligt' ? 1 : 0}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    }
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    for (const [k, list] of groups) {
+      const [group, sure] = k.split('|');
+      const geo = group === 'gran' || group === 'en' ? this.treeGeo.cone : this.treeGeo.ball;
+      // Osäkert trädslag: halvgenomskinligt (i 3D finns inga ränder att tillgå).
+      const mat = new THREE.MeshLambertMaterial({
+        color: TREE_COLOR[group] || TREE_COLOR.lov,
+        transparent: sure !== '1',
+        opacity: sure === '1' ? 1 : 0.45,
+        flatShading: true,
+      });
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((t, i) => {
+        const hgt = TREE_HEIGHT_M * heightOf(group) * EXAGGERATION * TREE_ENLARGE * t.s;
+        const x = (t.px / (CROP - 1) - 0.5) * CROP * mpp;
+        const z = (t.py / (CROP - 1) - 0.5) * CROP * mpp;
+        m4.compose(
+          new THREE.Vector3(x, t.h * EXAGGERATION, z),
+          q,
+          new THREE.Vector3(hgt * 0.9, hgt, hgt * 0.9),
+        );
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(mesh);
+      this.treeMeshes.push(mesh);
+    }
   }
 
   _build() {
@@ -334,8 +438,11 @@ export class Diorama {
   }
 }
 
-export function statusText(est, result) {
-  const ex = `Höjder ×${EXAGGERATION}. Terräng: grov global höjdmodell.`;
+export function statusText(est, result, forest = null) {
+  const trees = forest && forest.status === 'ok'
+    ? ` Träden: statistisk skog för trakten (täthet och trädslag från pollendata, platserna påhittade), förstorade ×${TREE_ENLARGE}.`
+    : '';
+  const ex = `Höjder ×${EXAGGERATION}. Terräng: grov global höjdmodell.${trees}`;
   if (result && result.status === 'ice') return `Platsen låg under inlandsisen. Isen visas inte i 3D än. ${ex}`;
   if (est.basis === 'all_water') return `Hela utsnittet låg under vatten enligt SGU. ${ex}`;
   if (est.basis === 'all_land') return `Ingen strandlinje inom utsnittet (ca 5 km). ${ex}`;

@@ -15,6 +15,8 @@
 import { compassWord } from './geom.js';
 import { TYPES } from './heritage.js';
 
+import { horizonSlots, placeTrees, drawTree, heightOf, seedFor } from './forest.js';
+
 const DEG = Math.PI / 180;
 const FOV_DEG = 50; // ungefärlig horisontell bildvinkel i porträtt
 const COMPASS_ERR_DEG = 15; // typisk osäkerhet i mobilens kompass
@@ -39,6 +41,15 @@ export class CameraView {
     this.places = []; // fornlämningar i närheten
     this.heading = null; // grader, 0 = norr
     this.hasCompass = false;
+    this.pitch = null; // grader; 90 = telefonen står rakt upp (porträtt)
+
+    // Skogsridån: statistisk skog för trakten (se forest.js).
+    this.forest = null;
+    this.forestPoint = null;
+    this.slots = null;
+    this.slotsSeed = null;
+    this.trees = [];
+    this.showForest = true;
 
     this._onOrient = this._onOrient.bind(this);
     this._size = this._size.bind(this);
@@ -102,6 +113,34 @@ export class CameraView {
     this.kind = result ? result.kind : null;
     this.guide = guide || null;
     this._updateCaption();
+    this._placeTrees();
+  }
+
+  /** Skogsmodell (forestModel) för platsen. */
+  setForest(model, point) {
+    this.forest = model;
+    if (point) {
+      const seed = seedFor(point);
+      if (seed !== this.slotsSeed) {
+        this.slots = horizonSlots(point);
+        this.slotsSeed = seed;
+      }
+    }
+    this._placeTrees();
+  }
+
+  _placeTrees() {
+    if (!this.slots || !this.forest) {
+      this.trees = [];
+      return;
+    }
+    // Åt strandens håll (om den är nära och vi står på land) står inga träd.
+    const g = this.guide;
+    const sector =
+      g && g.target === 'strand' && g.bearing != null && g.distanceM < 1500 && !this.inZone()
+        ? { bearing: g.bearing, halfDeg: Math.max(12, this._halfWidthDeg()) }
+        : null;
+    this.trees = placeTrees(this.slots, this.forest, sector);
   }
 
   /** Fornlämningar att visa i kompassriktning. */
@@ -116,6 +155,9 @@ export class CameraView {
     let h = null;
     if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading; // iOS
     else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360; // Android
+    if (typeof e.beta === 'number') {
+      this.pitch = this.pitch == null ? e.beta : this.pitch + (e.beta - this.pitch) * 0.2;
+    }
     if (h == null) return;
     // Justera för skärmens rotation.
     const so = (screen.orientation && screen.orientation.angle) || 0;
@@ -170,6 +212,9 @@ export class CameraView {
       this._stripes(ctx, W, H, step, 'rgba(46,108,158,0.40)', 0);
       this._stripes(ctx, W, H, step, 'rgba(107,127,62,0.34)', step);
     }
+
+    // 1a. Skogsridån längs horisonten.
+    if (this.showForest && this.trees.length) this._drawForest(ctx, W, H);
 
     // 1b. Fornlämningar i bildens riktning (oberoende av strandriktningen).
     if (this.heading != null && this.places.length) this._drawPlaces(ctx, W, H, dpr);
@@ -227,6 +272,32 @@ export class CameraView {
     if (x1 > W) this._edgeChevron(ctx, W, H, dpr, 1);
     // Bästa gissningen: kraftig rostlinje med vit kant och en markering upptill.
     if (cx > 0 && cx < W) this._bestGuess(ctx, cx, H, dpr);
+  }
+
+  /** Horisontens höjd i bilden, ur telefonens lutning (beta). */
+  _horizonY(W, H) {
+    if (this.pitch == null) return H * 0.55;
+    const vfov = 2 * Math.atan(Math.tan((FOV_DEG / 2) * DEG) * (H / W)) / DEG;
+    const y = H / 2 + (this.pitch - 90) * (H / vfov);
+    return Math.max(H * 0.08, Math.min(H * 0.95, y));
+  }
+
+  _drawForest(ctx, W, H) {
+    const heading = this.heading == null ? 0 : this.heading;
+    const pxPerDeg = W / FOV_DEG;
+    const hy = this._horizonY(W, H);
+    ctx.save();
+    for (const t of this.trees) {
+      const rel = ((t.az - heading + 540) % 360) - 180;
+      const x = W / 2 + rel * pxPerDeg;
+      if (x < -80 || x > W + 80) continue;
+      const g = t.species.group;
+      const h = H * (0.045 + 0.16 * t.depth) * heightOf(g);
+      const y = hy + t.depth * H * 0.07;
+      ctx.globalAlpha = 0.5 + 0.4 * t.depth;
+      drawTree(ctx, g, x, y, h, t.w, t.species.level !== 'troligt');
+    }
+    ctx.restore();
   }
 
   _drawPlaces(ctx, W, H, dpr) {

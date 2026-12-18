@@ -24,6 +24,7 @@ import { findShoreCrossing, compareWithType } from './shoredating.js';
 import { loadPollen, nearestSites, siteKind } from './pollen.js';
 import { Diorama } from './diorama.js';
 import { fetchImages, mayHaveRockArtImages } from './shfa.js';
+import { forestModel, speciesText } from './forest.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -43,6 +44,8 @@ const state = {
   cameraOk: false,
   playing: false,
   veg: null,
+  vegRes: null,
+  showForest: true,
   pollen: [],
   placeSeq: 0,
   places: null, // {status, places, radiusM}
@@ -78,6 +81,7 @@ export function init() {
     camStartBtn: $('cam-start-btn'),
     camCaption: $('cam-caption'),
     camVeg: $('cam-veg'),
+    camForest: $('cam-forest'),
     locateBtn: $('locate-btn'),
     placeLine: $('place-line'),
     answer: $('answer'),
@@ -122,6 +126,11 @@ export function init() {
   els.camVeg.addEventListener('click', () =>
     document.querySelector('.veg').scrollIntoView({ behavior: 'smooth', block: 'start' })
   );
+  els.camForest.addEventListener('click', () => {
+    state.showForest = !state.showForest;
+    els.camForest.setAttribute('aria-pressed', String(state.showForest));
+    if (state.camera) state.camera.showForest = state.showForest;
+  });
 
   els.stepBack.addEventListener('click', () => {
     stopPlay();
@@ -222,6 +231,8 @@ async function startCamera() {
     state.cameraOk = true;
     cam.setResult(state.result, guideFor(state.result));
     cam.setPlaces(state.places ? state.places.places : []);
+    cam.showForest = state.showForest;
+    cam.setForest(currentForest(), state.point);
   } catch (err) {
     cam.stop();
     state.camera = null;
@@ -404,6 +415,20 @@ function showResult(r) {
   if (map && r.status !== 'error') map.showFeatures(r.features || [], r.bandM || 0);
   if (state.camera) state.camera.setResult(r, guideFor(r));
   if (diorama && state.mode === '3d' && r.status !== 'error') diorama.show(state.point, r);
+  // Skogen beror på både vegetationen och vatten/land — rita om etiketten nu.
+  renderCamVeg(state.vegRes);
+}
+
+/** Skogsmodellen (statistisk skog) till kameran och 3D-vyn. */
+function currentForest() {
+  const where = state.result ? state.result.status : null;
+  return forestModel(state.vegRes, where === 'error' ? null : where);
+}
+
+function pushForest() {
+  const m = currentForest();
+  if (state.camera) state.camera.setForest(m, state.point);
+  if (diorama) diorama.setForest(m);
 }
 
 function guideFor(r) {
@@ -605,23 +630,27 @@ function forestOf(lct) {
 
 /** Liten etikett i kameran. */
 function renderCamVeg(res) {
+  state.vegRes = res;
+  pushForest();
   const b = els.camVeg;
   if (!b) return;
   if (!state.point || !state.veg) {
     b.hidden = true;
+    els.camForest.hidden = true;
     return;
   }
   b.hidden = false;
-  if (!res || res.status !== 'ok') {
+  const m = currentForest();
+  els.camForest.hidden = m.status !== 'ok';
+  if (m.status === 'none') {
+    b.innerHTML = `<span>${m.reason === 'ice' ? 'Is, ingen skog' : 'Vatten, ingen skog här'}</span>`;
+    return;
+  }
+  if (m.status !== 'ok') {
     b.innerHTML = `<span>Skog</span>${chipHtml('okant')}`;
     return;
   }
-  const f = forestOf(res.lct);
-  if (!f) {
-    b.innerHTML = `<span>Skog</span>${chipHtml('okant')}`;
-    return;
-  }
-  b.innerHTML = `<span>Skog ca ${pct(f[0])} %</span>${chipHtml(vegLevel(f[0], f[1], res.neighbour))}`;
+  b.innerHTML = `<span>Skog ca ${pct(m.forest)} %</span><span class="cam-veg-sp">${esc(speciesText(m, 2))}</span>${chipHtml(m.level)}`;
 }
 
 function renderVeg() {
