@@ -944,3 +944,14 @@ body[data-tab="karta"] .stage {
 /* Lämningsfliken: ingen ram runt listan, rubriken på en rad. */
 .places[data-panel] { border: 0; background: none; padding: 0; }
 .places > .panel-title { font-size: 1.1rem; }
+
+/* ── Runinskrifter ──────────────────────────────────────────────────── */
+.place-rune {
+  margin: 10px 0 8px; padding: 10px 12px;
+  border-left: 3px solid var(--rust); background: var(--ground);
+}
+.place-rune p { margin: 0 0 6px; }
+.rune-sig { font-size: .95rem; }
+.rune-translit { font: 500 1rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .01em; overflow-wrap: anywhere; }
+.rune-norm { font-style: italic; color: var(--ink-2); }
+.rune-trans { line-height: 1.45; }

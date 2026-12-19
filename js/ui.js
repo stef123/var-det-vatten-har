@@ -26,6 +26,7 @@ import { Diorama } from './diorama.js';
 import { fetchImages, mayHaveRockArtImages } from './shfa.js';
 import { forestModel, speciesText } from './forest.js';
 import { raaUuid, fetchDetail, visibilityOf, periodsMentioned } from './raaDetail.js';
+import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -50,6 +51,7 @@ const state = {
   pollen: [],
   placeSeq: 0,
   places: null, // {status, places, radiusM}
+  runes: null, // {key, status, byUuid, extra} — runinskrifter runt platsen
   placeFilter: 'allt', // filtret är borttaget ur gränssnittet: alla lämningar, närmast först
   placeLimit: 8,
 };
@@ -232,6 +234,7 @@ function setTab(tab, { fromGesture = false } = {}) {
     t.tabIndex = on ? 0 : -1;
   });
   if (els.main) els.main.scrollTop = 0;
+  if (tab === 'lamningar') loadRunes();
   if (tab === 'utsikt') setMode(state.view || 'camera', { fromGesture });
   else if (tab === 'karta') setMode('map');
   else stopCamera();
@@ -845,6 +848,7 @@ async function loadPlaces(radiusM) {
   const seq = state.placeSeq;
   const point = state.point;
   state.places = null;
+  state.runes = null;
   els.placesBody.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Letar efter fornlämningar …</p>';
   const res = await fetchNearby(point, radiusM);
   if (seq !== state.placeSeq) return;
@@ -896,8 +900,10 @@ function renderPlaces() {
     : `<p class="veg-note">Alla registrerade lämningar inom ${km} km ur Riksantikvarieämbetets Kulturmiljöregister
       (samma data som Fornsök). Positionerna är ${chipHtml('matt')} med registrets lägesosäkerhet. Åldern är den
       <em>typiska</em> för lämningstypen, inte den enskilda lämningens. Allt är inte hittat än.</p>`;
-  els.placesBody.innerHTML = html;
+  els.placesBody.innerHTML = html + '<div id="runes-extra"></div>';
   observePlaceDetails();
+  if (state.tab === 'lamningar') loadRunes();
+  applyRunes();
 }
 
 /* ── Mer om lämningen (Kulturmiljöregistret via K-samsök) ─────────────── */
@@ -962,6 +968,9 @@ function fillCardDetail(li, d) {
     slot.hidden = false;
   }
   const hint = li.querySelector('.place-hint');
+  // Har runtextdatabasen en datering behövs inte gissningen ur beskrivningen.
+  const own = findPlace(li.dataset.id);
+  if (own && own.rune) return;
   const per = periodsMentioned(d.beskrivning);
   if (hint && per.length) hint.innerHTML = per.map(periodHtml).join('');
 }
@@ -1174,7 +1183,7 @@ async function onPlacesClick(e) {
   } else if (act === 'go') {
     const p = findPlace(b.dataset.id);
     if (!p) return;
-    const T = TYPES[p.type];
+    const T = datingOf(p);
     stopPlay();
     setYear(T.bp);
     const out = els.placesBody.querySelector(`[data-then="${cssId(p.id)}"]`);
@@ -1195,9 +1204,10 @@ async function onPlacesClick(e) {
     const e = describeAt(early), l = describeAt(late);
     if (e && l) {
       const per = `${formatYear(T.from)}–${formatYear(T.to).replace('ca ', '')}`;
+      const what = T.fromRunes ? 'dateringen' : 'den typiska perioden';
       html += e === l
-        ? `<p class="pm">Under hela den typiska perioden (${per}): ungefär samma, ${e}.</p>`
-        : `<p class="pm">Under den typiska perioden (${per}): från ${e} i början till ${l} i slutet.</p>`;
+        ? `<p class="pm">Under hela ${what} (${per}): ungefär samma, ${e}.</p>`
+        : `<p class="pm">Under ${what} (${per}): från ${e} i början till ${l} i slutet.</p>`;
     }
     out.innerHTML = html;
   } else if (act === 'shore') {
@@ -1223,7 +1233,154 @@ async function onPlacesClick(e) {
 }
 
 function findPlace(id) {
-  return state.places && state.places.places.find((x) => x.id === id);
+  const own = state.places && state.places.places.find((x) => x.id === id);
+  if (own) return own;
+  return state.runes && state.runes.extra ? state.runes.extra.find((x) => x.id === id) : null;
+}
+
+/** Datering för "Gå till tiden": runtextdatabasen om den finns, annars lämningstypen. */
+function datingOf(p) {
+  const r = p.rune;
+  const bp = runeBp(r);
+  if (bp != null) {
+    return {
+      bp,
+      from: 1950 - r.from,
+      to: 1950 - r.to,
+      level: runeLevel(r),
+      fromRunes: true,
+    };
+  }
+  return TYPES[p.type];
+}
+
+/* ── Runinskrifter (Samnordisk runtextdatabas via K-samsök) ─────────────── */
+
+/**
+ * Hämtas först när fliken Lämningar öppnas (eller när en ny plats väljs med
+ * fliken öppen). Inskrifter som hör till en lämning i listan kopplas dit; övriga
+ * (t.ex. i kyrkor eller på museer) visas i ett eget avsnitt.
+ */
+async function loadRunes() {
+  if (!state.point || !state.places || state.places.status === 'error') return;
+  const radiusM = state.places.radiusM || 1000;
+  const key = `${state.point.lat.toFixed(4)},${state.point.lon.toFixed(4)},${radiusM}`;
+  if (state.runes && state.runes.key === key) return;
+  state.runes = { key, status: 'loading', byUuid: new Map(), extra: [] };
+  const mine = state.runes;
+  try {
+    const { runes } = await fetchRunesNear(state.point, radiusM);
+    if (state.runes !== mine) return;
+    const placeUuids = new Map();
+    for (const p of state.places.places) {
+      const u = raaUuid(p);
+      if (u) placeUuids.set(u, p);
+    }
+    for (const r of runes) {
+      const owner = r.lamningUuids.map((u) => placeUuids.get(u)).find(Boolean);
+      if (owner) {
+        owner.rune = owner.rune || r;
+        mine.byUuid.set(raaUuid(owner), r);
+        continue;
+      }
+      const at = whereNow(r);
+      if (!at) continue;
+      const d = approxDistanceM(state.point, at);
+      if (d > radiusM * 1.5) continue;
+      mine.extra.push({
+        id: `srdb-${r.id}`,
+        source: 'srdb',
+        type: 'runsten',
+        typeLabel: r.object || 'Runinskrift',
+        name: r.signum || 'Runinskrift',
+        lat: at.lat,
+        lon: at.lon,
+        distanceM: d,
+        bearing: bearingDeg(state.point.lon, state.point.lat, at.lon, at.lat),
+        rune: r,
+      });
+    }
+    mine.extra.sort((a, b) => a.distanceM - b.distanceM);
+    mine.status = 'ok';
+  } catch {
+    mine.status = 'error';
+  }
+  applyRunes();
+}
+
+function approxDistanceM(a, b) {
+  const dy = (a.lat - b.lat) * 111320;
+  const dx = (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dx, dy);
+}
+
+function runeDateHtml(r) {
+  const span = runeSpanText(r);
+  if (!span) return `${chipHtml('okant')} <span>Runinskrift, odaterad</span>`;
+  const per = r.period ? ` (${esc(r.period.toLowerCase())})` : '';
+  return `${chipHtml(runeLevel(r))} <span>Runinskriften: ${span}${per}, enligt runtextdatabasen</span>`;
+}
+
+function runeBlockHtml(r) {
+  const parts = [`<p class="rune-sig"><strong>${esc(r.signum || '')}</strong>${r.place ? ` · ${esc(r.place)}` : ''}</p>`];
+  if (r.translit) parts.push(`<p class="rune-translit">${esc(r.translit)}</p>`);
+  if (r.normalized[0]) parts.push(`<p class="rune-norm">${esc(r.normalized[0])}</p>`);
+  if (r.translation) parts.push(`<p class="rune-trans">”${esc(r.translation)}” <span class="fine">(engelsk översättning)</span></p>`);
+  if (r.placering) parts.push(`<p class="fine">Står idag: ${esc(r.placering)}</p>`);
+  const link = r.runor ? ` · <a href="${esc(r.runor.replace('app.raa.se/open/runor', 'runor.raa.se'))}" target="_blank" rel="noopener">Runor</a>` : '';
+  parts.push(`<p class="fine">Källa: Samnordisk runtextdatabas (Uppsala universitet) via K-samsök${link}</p>`);
+  return `<div class="place-rune">${parts.join('')}</div>`;
+}
+
+function runeOnlyHtml(p) {
+  const r = p.rune;
+  const moved = r.currentAt && r.foundAt && approxDistanceM(r.currentAt, r.foundAt) > 200;
+  return `<li class="place" data-id="${p.id}">
+    <button type="button" class="place-head" data-act="toggle" aria-expanded="false" aria-controls="pb-${domId(p.id)}">
+      <span class="place-glyph">${glyphSvg('runsten', 30)}</span>
+      <span class="place-main">
+        <span class="place-name">${esc(p.name)}</span>
+        <span class="place-meta">${esc(p.typeLabel)} · ${directionWord(p)}${moved ? ' · flyttad' : ''}</span>
+      </span>
+      <svg class="ico place-chev" aria-hidden="true"><use href="#i-down"/></svg>
+    </button>
+    <div class="place-body" id="pb-${domId(p.id)}">
+      <div class="place-date">${runeDateHtml(r)}</div>
+      ${runeBlockHtml(r)}
+      <div class="place-then" data-then="${p.id}"></div>
+      <div class="place-then" data-shore="${p.id}"></div>
+      <div class="place-links">
+        ${runeBp(r) != null ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>` : ''}
+        <button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>
+      </div>
+    </div>
+  </li>`;
+}
+
+/** Lägg in inskrifterna i den redan ritade listan. */
+function applyRunes() {
+  const R = state.runes;
+  if (!R || R.status !== 'ok' || !els.placesBody) return;
+  for (const [uuid, r] of R.byUuid) {
+    const li = els.placesBody.querySelector(`li.place[data-uuid="${uuid}"]`);
+    if (!li || li.querySelector('.place-rune')) continue;
+    const date = li.querySelector('.place-date');
+    if (date) date.innerHTML = runeDateHtml(r);
+    const hint = li.querySelector('.place-hint');
+    if (hint) hint.innerHTML = '';
+    const links = li.querySelector('.place-links');
+    if (links) links.insertAdjacentHTML('beforebegin', runeBlockHtml(r));
+    const meta = li.querySelector('.place-meta');
+    if (meta && r.signum && !meta.textContent.includes(r.signum)) meta.insertAdjacentText('beforeend', ` · ${r.signum}`);
+  }
+  const box = document.getElementById('runes-extra');
+  if (box) {
+    box.innerHTML = R.extra.length
+      ? `<h3 class="om-sub">Fler runinskrifter i närheten</h3>
+         <p class="fine">Inskrifter som inte står som egna lämningar här, t.ex. i kyrkor eller flyttade stenar.</p>
+         <ol class="place-list">${R.extra.map(runeOnlyHtml).join('')}</ol>`
+      : '';
+  }
 }
 
 function cssId(id) {
