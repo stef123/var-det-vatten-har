@@ -7,7 +7,7 @@
  * Inga återvändsgränder: nekad GPS ⇒ tryck på kartan; nekad kamera ⇒ kartan.
  */
 
-import { getPosition } from './geo.js';
+import { getPosition, watchPosition } from './geo.js';
 import { wgs84ToSweref99TM, isProbablyInSweden } from './proj.js';
 import { queryForYear } from './sguClient.js';
 import { GPS_ACCURACY_CAP_M } from './uncertainty.js';
@@ -40,6 +40,8 @@ const state = {
   placeLabel: null, // namnet på lämningen när platsen är flyttad dit
   home: null, // {point, source, accuracy}: platsen före "Gör till vald plats"
   focus: null, // {id, name, bp, place}: tiden kommer från en lämning
+  gps: null, // {point, accuracy, t}: senast kända riktiga position
+  follow: false, // platsen följer GPS:en
   accuracy: null,
   inSweden: false,
   sweref: null,
@@ -88,6 +90,9 @@ export function init() {
     camVideo: $('cam-video'),
     camCanvas: $('cam-canvas'),
     camStart: $('cam-start'),
+    camAway: $('cam-away'),
+    camAwayText: $('cam-away-text'),
+    placesTitle: $('places-title'),
     camStartBtn: $('cam-start-btn'),
     camCaption: $('cam-caption'),
     camVeg: $('cam-veg'),
@@ -184,6 +189,13 @@ export function init() {
   els.placesBody.addEventListener('click', onPlacesClick);
   els.nearestOut.addEventListener('click', onPlacesClick);
   els.ctxbar.addEventListener('click', onCtxClick);
+  els.camAway.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-away]');
+    if (!b) return;
+    if (b.dataset.away === 'here') useMyPlace();
+    else setMode('3d');
+  });
+  renderCtx();
   for (const k of NEAREST) els.nearestType.add(new Option(k.label, k.key));
   els.nearestType.addEventListener('change', () => runNearest());
 
@@ -267,6 +279,7 @@ function setMode(mode, { fromGesture = false } = {}) {
     return;
   }
   if (mode === 'camera') {
+    if (updateCamAway()) return;
     // Har kameran fungerat förut kan den startas direkt på klicket.
     if (state.cameraOk && fromGesture) startCamera();
     else if (!state.camera) els.camStart.hidden = false;
@@ -309,6 +322,7 @@ async function locate({ auto }) {
   els.locateBtn.querySelector('span').textContent = 'Söker …';
   try {
     const pos = await getPosition();
+    noteGps(pos);
     setPoint({ lat: pos.latitude, lon: pos.longitude }, 'gps', pos.accuracy);
     // På plats ⇒ kameran är det naturliga läget.
     if (auto) setTab('utsikt');
@@ -329,6 +343,7 @@ async function locate({ auto }) {
 function setPoint(point, source, accuracy, { label = null, keepHome = false } = {}) {
   stopPlay();
   if (!keepHome) state.home = null;
+  if (source !== 'gps' && state.follow) stopFollow();
   state.placeLabel = source === 'lamning' ? label : null;
   state.focus = null;
   state.placeSeq++;
@@ -342,6 +357,8 @@ function setPoint(point, source, accuracy, { label = null, keepHome = false } = 
   els.mapHint.hidden = true;
   renderPlace();
   renderCtx();
+  updateCamAway();
+  if (els.placesTitle) els.placesTitle.textContent = source === 'gps' ? 'Fornlämningar nära dig' : 'Fornlämningar nära vald plats';
 
   if (!state.inSweden) {
     core.reset('idle');
@@ -1561,7 +1578,8 @@ function renderNearest(kind) {
   }
   const [first, ...rest] = R.places;
   const card = (p) => (p.source === 'srdb' ? runeOnlyHtml(p) : placeHtml(p)).replace(/pb-/g, 'nb-');
-  let html = `<div class="nearest-head"><p><strong>Närmaste ${esc(kind.label)}:</strong> ${directionWord(first)}</p>
+  const from = state.source === 'gps' ? 'från dig' : 'från vald plats';
+  let html = `<div class="nearest-head"><p><strong>Närmaste ${esc(kind.label)}:</strong> ${directionWord(first)} ${from}</p>
     <button type="button" class="btn btn--small" data-act="nmap"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg> Visa på kartan</button></div>
     <ol class="place-list">${card(first).replace('class="place"', 'class="place open"').replace('aria-expanded="false"', 'aria-expanded="true"')}</ol>`;
   if (rest.length) html += `<p class="nearest-sub">Därefter</p><ol class="place-list">${rest.map(card).join('')}</ol>`;
@@ -1627,21 +1645,121 @@ function goHome() {
   setPoint(h.point, h.source, h.accuracy);
 }
 
+function isLive() {
+  return state.source === 'gps';
+}
+
+/** "2,3 km nordost om dig" — eller null om GPS-läget inte är känt. */
+function fromYouText() {
+  if (!state.gps || !state.point) return null;
+  const d = approxDistanceM(state.gps.point, state.point);
+  if (d < 30) return 'där du står';
+  const dir = compassWord(bearingDeg(state.gps.point.lon, state.gps.point.lat, state.point.lon, state.point.lat));
+  return `${fmtDist(d)} åt ${dir} om dig`;
+}
+
+const ICO = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
+
 function renderCtx() {
   const rows = [];
-  if (state.home && state.source === 'lamning') {
-    const back = state.home.source === 'gps' ? 'Till min plats' : 'Till förra platsen';
-    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="ctx-k">Plats:</span> ${esc(state.placeLabel || 'lämningen')}</span>
-      <button type="button" class="ctx-btn ctx-btn--main" data-ctx="home"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>${back}</button></div>`);
+  // Platsen: live (fylld) eller förflyttad (ofylld) — samma grammatik som tiden.
+  if (!state.point) {
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot" aria-hidden="true"></span>Ingen plats vald</span>
+      <button type="button" class="ctx-btn ctx-btn--main" data-ctx="here">${ICO('i-locate')}Min plats</button></div>`);
+  } else if (isLive()) {
+    const acc = state.accuracy ? ` · GPS ±${Math.round(state.accuracy)} m` : '';
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot pl-dot--live" aria-hidden="true"></span><span class="ctx-k">Här</span><span class="ctx-pm">${acc}</span><span class="vh"> (live)</span></span>
+      <button type="button" class="ctx-btn" data-ctx="follow" aria-pressed="${state.follow}">${ICO('i-locate')}${state.follow ? 'Följer dig' : 'Följ mig'}</button></div>`);
+  } else {
+    const name = state.source === 'lamning' ? state.placeLabel || 'Lämningen' : 'Vald plats';
+    const rel = fromYouText();
+    const back = state.home && state.home.source !== 'gps'
+      ? `<button type="button" class="ctx-btn ctx-btn--icon" data-ctx="home" aria-label="Tillbaka till förra platsen" title="Tillbaka till förra platsen">${ICO('i-back')}</button>`
+      : '';
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot" aria-hidden="true"></span><span class="ctx-k">${esc(name)}</span>${rel ? `<span class="ctx-pm"> · ${rel}</span>` : ''}<span class="vh"> (förflyttad)</span></span>
+      <span class="ctx-acts">${back}<button type="button" class="ctx-btn ctx-btn--main" data-ctx="here">${ICO('i-locate')}Min plats</button></span></div>`);
   }
   if (state.focus) {
     const f = state.focus;
-    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="ctx-k">Tiden:</span> ${esc(f.name)}${state.source === 'lamning' ? '' : ' <span class="ctx-pm">· platsen är din</span>'}</span>
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="ctx-k">Tiden:</span> ${esc(f.name)}</span>
       <span class="ctx-acts"><button type="button" class="ctx-btn" data-ctx="show">Visa</button>
-      <button type="button" class="ctx-btn ctx-btn--icon" data-ctx="clear" aria-label="Sluta peka ut lämningen"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>`);
+      <button type="button" class="ctx-btn ctx-btn--icon" data-ctx="clear" aria-label="Sluta peka ut lämningen">${ICO('i-x')}</button></span></div>`);
   }
   els.ctxbar.innerHTML = rows.join('');
-  els.ctxbar.hidden = !rows.length;
+  els.ctxbar.hidden = false;
+  els.ctxbar.dataset.live = String(!!state.point && isLive() && !state.focus);
+}
+
+/** Spara senaste riktiga position och visa den på kartan. */
+function noteGps(pos) {
+  state.gps = { point: { lat: pos.latitude, lon: pos.longitude }, accuracy: pos.accuracy, t: Date.now() };
+  if (map) map.setYou(state.gps.point, pos.accuracy);
+}
+
+/** Till min riktiga plats: senaste GPS om den är färsk, annars fråga GPS:en. */
+function useMyPlace() {
+  const g = state.gps;
+  if (g && Date.now() - g.t < 60000) {
+    setPoint(g.point, 'gps', g.accuracy);
+    return;
+  }
+  locate({ auto: false });
+}
+
+let stopWatch = null;
+const FOLLOW_STEP_M = 40;
+
+function startFollow() {
+  if (state.follow) return;
+  state.follow = true;
+  stopWatch = watchPosition(
+    (pos) => {
+      noteGps(pos);
+      if (!state.follow) return;
+      const here = { lat: pos.latitude, lon: pos.longitude };
+      if (!isLive()) return;
+      // Byt plats först när man gått en bit (och GPS:en är någorlunda säker),
+      // så att listor och kartor inte räknas om för varje steg.
+      if (approxDistanceM(state.point, here) >= FOLLOW_STEP_M && pos.accuracy <= 100) {
+        setPoint(here, 'gps', pos.accuracy);
+      } else {
+        state.accuracy = pos.accuracy;
+        renderCtx();
+      }
+    },
+    (err) => {
+      // Bara nekad behörighet stoppar; tillfälliga GPS-glapp väntar vi ut.
+      if (err && err.code === 1) { stopFollow(); flashPlace('Appen får inte följa din position.'); }
+    }
+  );
+  renderCtx();
+}
+
+function stopFollow() {
+  state.follow = false;
+  if (stopWatch) stopWatch();
+  stopWatch = null;
+  renderCtx();
+}
+
+/**
+ * Kameran visar alltid världen där du står. Är vald plats någon annanstans
+ * stämmer inte vattenlinjen och träden i bilden — säg det i stället för att visa fel.
+ * @returns {boolean} true om kameran är spärrad
+ */
+function updateCamAway() {
+  const away = !!state.point && !isLive();
+  els.camAway.hidden = !away;
+  if (away) {
+    const name = state.source === 'lamning' ? state.placeLabel || 'en lämning' : 'en punkt på kartan';
+    const rel = fromYouText();
+    els.camAwayText.textContent = `Kameran visar det du ser där du står, men vald plats är ${name}${rel ? `, ${rel}` : ''}. Vattenlinjen och träden skulle hamna fel i bilden.`;
+    els.camStart.hidden = true;
+    if (state.camera) stopCamera();
+  } else if (state.mode === 'camera' && !state.camera) {
+    els.camStart.hidden = false;
+  }
+  return away;
 }
 
 function onCtxClick(e) {
@@ -1649,6 +1767,8 @@ function onCtxClick(e) {
   if (!b) return;
   const a = b.dataset.ctx;
   if (a === 'home') goHome();
+  else if (a === 'here') useMyPlace();
+  else if (a === 'follow') (state.follow ? stopFollow() : startFollow());
   else if (a === 'clear') clearFocus();
   else if (a === 'show' && state.focus) {
     setTab('karta');

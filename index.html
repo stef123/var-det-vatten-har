@@ -114,6 +114,13 @@
             <svg class="ico" aria-hidden="true"><use href="#i-camera"/></svg>Starta kameran
           </button>
         </div>
+        <div id="cam-away" class="cam-start cam-away" hidden>
+          <p id="cam-away-text">Kameran visar det du ser där du står, men vald plats är någon annanstans.</p>
+          <div class="cam-away-acts">
+            <button type="button" class="btn btn--primary" data-away="here"><svg class="ico" aria-hidden="true"><use href="#i-locate"/></svg>Använd min plats</button>
+            <button type="button" class="btn" data-away="3d"><svg class="ico" aria-hidden="true"><use href="#i-cube"/></svg>Visa i 3D</button>
+          </div>
+        </div>
         <p id="cam-caption" class="cam-caption" aria-live="polite"></p>
         <button id="cam-forest" type="button" class="cam-forest" aria-pressed="true" hidden>Träd</button>
         <button id="cam-veg" type="button" class="cam-veg" hidden></button>

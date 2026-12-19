@@ -55,3 +55,21 @@ export function getPosition({ timeout = 15000, maximumAge = 60000 } = {}) {
     );
   });
 }
+
+/**
+ * Följ positionen löpande. Ger en funktion som stoppar bevakningen.
+ * @param {(p:{latitude:number, longitude:number, accuracy:number})=>void} onPos
+ * @param {(err:Error)=>void} [onErr]
+ */
+export function watchPosition(onPos, onErr = () => {}) {
+  if (!('geolocation' in navigator)) {
+    onErr(new Error('Webbläsaren stödjer inte positionstjänster.'));
+    return () => {};
+  }
+  const id = navigator.geolocation.watchPosition(
+    (pos) => onPos({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+    (err) => onErr(err),
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
+  );
+  return () => navigator.geolocation.clearWatch(id);
+}

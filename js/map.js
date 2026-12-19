@@ -129,6 +129,20 @@ export class HistoryMap {
     }
   }
 
+  /** Din riktiga position (GPS): blå prick, skild från vald plats. */
+  setYou(point, accuracy = null) {
+    const L = this.L;
+    if (!this.youDot) {
+      this.youHalo = L.circle([point.lat, point.lon], { radius: 10, color: '#1f6fd1', weight: 1, fillColor: '#1f6fd1', fillOpacity: 0.12, interactive: false }).addTo(this.map);
+      this.youDot = L.circleMarker([point.lat, point.lon], {
+        radius: 7, color: '#ffffff', weight: 3, fillColor: '#1f6fd1', fillOpacity: 1, interactive: true,
+      }).bindTooltip('Du', { direction: 'top' }).addTo(this.map);
+    }
+    this.youDot.setLatLng([point.lat, point.lon]);
+    this.youHalo.setLatLng([point.lat, point.lon]);
+    this.youHalo.setRadius(Math.max(5, accuracy || 10));
+  }
+
   /** Markera en sökt lämning: tydlig symbol + streckad linje från vald plats. */
   showTarget(from, place, { fit = false } = {}) {
     const L = this.L;

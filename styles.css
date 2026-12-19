@@ -1030,7 +1030,7 @@ body[data-tab="karta"] .stage {
 .ctx-btn--icon { padding: 0; }
 .ctx-btn--main { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 @media (min-width: 900px) { .ctxbar { padding-left: 20px; } }
-@media (max-width: 479px) { .ctx-pm { display: none; } }
+
 
 /* Knapp utan innehåll bakom: grå, streckad, inte klickbar. */
 .btn:disabled, .btn.is-empty { opacity: 0.55; border-style: dashed; cursor: default; background: transparent; }
@@ -1056,3 +1056,23 @@ body[data-tab="karta"] .stage {
 .act--link { font-weight: 500; }
 .act:disabled { opacity: 1; color: var(--ink-2); background: transparent; border-style: dashed; cursor: default; }
 .act:disabled .ico { opacity: 0.5; }
+
+/* Platsens "live"-läge, som tidens "Idag": fylld blå = här, ofylld = förflyttad. */
+.ctxbar[data-live="true"] { border-left-color: #1f6fd1; }
+.pl-dot {
+  display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  border: 2.5px solid var(--ink); border-radius: 50%; background: transparent;
+}
+.pl-dot--live { border-color: #fff; background: #1f6fd1; box-shadow: 0 0 0 1.5px #1f6fd1; animation: pl-pulse 2.4s ease-out infinite; }
+@keyframes pl-pulse { 0% { box-shadow: 0 0 0 1.5px #1f6fd1, 0 0 0 0 rgba(31, 111, 209, 0.45); } 100% { box-shadow: 0 0 0 1.5px #1f6fd1, 0 0 0 9px rgba(31, 111, 209, 0); } }
+@media (prefers-reduced-motion: reduce) { .pl-dot--live { animation: none; } }
+.ctx-btn[aria-pressed="true"] { background: #1f6fd1; border-color: #1f6fd1; color: #fff; }
+.cam-away { background: rgba(31, 28, 24, 0.92); z-index: 7; }
+.cam-away[hidden] { display: none; }
+.cam-away-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.cam-away .btn:not(.btn--primary) { background: transparent; color: var(--ground); border-color: var(--ground); }
+.ctxbar { grid-template-columns: minmax(0, 1fr); }
+.ctx-row > * { min-width: 0; }
+.ctx-text { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.ctx-pm { font-size: 0.8rem; }
+.stage:has(#cam-away:not([hidden])) #locate-btn { display: none; }
