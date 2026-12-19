@@ -343,8 +343,7 @@ async function locate({ auto }) {
     const pos = await getPosition();
     noteGps(pos);
     setPoint({ lat: pos.latitude, lon: pos.longitude }, 'gps', pos.accuracy);
-    // På plats ⇒ kameran är det naturliga läget.
-    if (auto) setTab('utsikt');
+    // Kartan är startfliken; kameran (Utsikt) väljer man själv.
   } catch (err) {
     if (state.point) {
       if (!auto) flashPlace(err.message);
