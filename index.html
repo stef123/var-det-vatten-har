@@ -43,6 +43,7 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></symbol>
     <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5L12 3zM2.5 12 12 17l9.5-5M2.5 16 12 21l9.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -105,13 +106,17 @@
       <div id="map" class="map"></div>
       <div id="map-card" class="map-card" hidden aria-live="polite"></div>
       <div class="map-tools">
-        <button id="soil-toggle" type="button" class="map-toggle" aria-pressed="true" aria-controls="soil-legend">
-          <span class="sw sw--sjo" aria-hidden="true"></span>Forna sjöar
+        <button id="layers-btn" type="button" class="map-toggle" aria-expanded="false" aria-controls="layers-panel">
+          <svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>Lager
         </button>
-        <div id="soil-legend" class="soil-legend">
-          <p><span class="sw sw--sjo" aria-hidden="true"></span>Troligen sjö<span class="vh"> (sjösediment)</span></p>
-          <p><span class="sw sw--karr" aria-hidden="true"></span>Kanske sjö<span class="vh"> (kärr, tidvis vatten)</span></p>
+        <div id="layers-panel" class="layers-panel" hidden>
+          <label class="layer-row"><input type="checkbox" id="soil-toggle" checked> Forna sjöar</label>
+          <p class="layer-legend"><span><span class="sw sw--sjo" aria-hidden="true"></span>troligen sjö</span><span><span class="sw sw--karr" aria-hidden="true"></span>kanske sjö</span></p>
           <p class="soil-hint" id="soil-hint">Var, inte när.</p>
+          <label class="layer-row"><input type="checkbox" id="shore-toggle" checked> Gamla stränder</label>
+          <p class="layer-legend"><span><span class="sw sw--vall" aria-hidden="true"></span>strandvall</span><span><span class="sw sw--hk" aria-hidden="true"></span>högsta kustlinjen</span></p>
+          <p class="soil-hint" id="shore-hint">Tryck på en linje.</p>
+          <p class="soil-hint">Ur SGU:s jordartskarta.</p>
         </div>
       </div>
       <div id="diorama" class="diorama" hidden>

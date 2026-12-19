@@ -1172,3 +1172,27 @@ body[data-tab="karta"] .stage {
 .ico--inline { width: 16px; height: 16px; vertical-align: -3px; }
 /* Som app med genomskinlig statusrad (iOS): huvudet går upp under klockan. */
 @media (display-mode: standalone) { .statusbar { padding-top: calc(10px + env(safe-area-inset-top)); } }
+
+/* Gamla stränder */
+.sw--vall { background: #a87a2a; height: 5px; border-radius: 3px; align-self: center; }
+.sw--hk { background: repeating-linear-gradient(90deg, #b5451b 0 6px, transparent 6px 9px); height: 4px; border-radius: 0; align-self: center; }
+.sw--big { width: 26px; margin-top: 10px; }
+.map-card-text { margin: 6px 0 0; font-size: 0.9rem; }
+.shore-check p { margin: 6px 0 0; font-size: 0.875rem; }
+.shore-check .btn { margin-top: 8px; }
+.map-tools .soil-legend + .map-toggle { margin-top: 2px; }
+
+/* Lagerpanelen på kartan */
+.layers-panel {
+  background: var(--surface); border: var(--rule); border-radius: var(--r);
+  padding: 8px 12px; font-size: 0.85rem; box-shadow: 0 2px 10px rgba(31, 28, 24, 0.25); min-width: 215px;
+}
+.layers-panel[hidden] { display: none; }
+.layer-row { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; cursor: pointer; }
+.layer-row input { width: 20px; height: 20px; accent-color: var(--ink); margin: 0; }
+.layer-legend { margin: 0 0 2px 28px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink-2); }
+.layers-panel .soil-hint { margin: 0 0 6px 28px; font-size: 0.78rem; color: var(--ink-2); }
+.layers-panel .soil-hint:last-child { margin: 6px 0 0; }
+.map-toggle .ico { width: 18px; height: 18px; }
+.layer-legend { flex-direction: column; align-items: flex-start; gap: 2px; }
+.layer-legend > span { display: inline-flex; align-items: center; gap: 6px; }

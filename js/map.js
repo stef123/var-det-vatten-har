@@ -25,6 +25,13 @@ const STYLE = {
 };
 // Forna sjöar ur jordartskartan: annan färg (grönblå) än modellens vatten.
 // Sjösediment = troligt (fyllt), kärr/tidvis under vatten = osäkert (randigt).
+// Gamla stränder: ockra (sand och sten). Heldragen = karterad i fält.
+const SHORE_STYLE = {
+  strandvall: { color: '#a87a2a', weight: 4, opacity: 0.95, lineCap: 'round' },
+  fornstrand: { color: '#a87a2a', weight: 3, opacity: 0.95, dashArray: '2 6', lineCap: 'round' },
+  hk: { color: '#b5451b', weight: 3, opacity: 0.9, dashArray: '10 6' },
+  klapper: { stroke: false, fillColor: '#c8a05a', fillOpacity: 0.5 },
+};
 const SOIL_STYLE = {
   sjo: { stroke: false, weight: 0, fillColor: '#2b7a78', fillOpacity: 0.42 },
   karr: { stroke: false, weight: 0, fillColor: 'url(#hatch-sed)', fillOpacity: 1 },
@@ -68,10 +75,20 @@ export class HistoryMap {
       renderer: svg,
     }).addTo(this.map);
 
+    // Gamla stränder: ritas ovanpå tidens vatten (de är spår i terrängen).
+    this.shoreLayer = null; // skapas efter dataLayer, se nedan
+
     this.dataLayer = L.geoJSON(null, {
       style: (f) => { const k = kindOf(f); return k === 'is' ? STYLE.ice : k === 'sjö' ? STYLE.lake : STYLE.water; },
       interactive: false,
       renderer: L.svg ? L.svg({ padding: 0.3 }) : undefined, // randiga sjöar kräver SVG
+    }).addTo(this.map);
+    this.shoreLayer = L.geoJSON(null, {
+      style: (f) => SHORE_STYLE[f.properties.kind] || SHORE_STYLE.strandvall,
+      bubblingMouseEvents: false,
+      onEachFeature: (f, layer) => {
+        if (layer.on) layer.on('click', (e) => this.onShoreClick && this.onShoreClick(f, e && e.latlng));
+      },
     }).addTo(this.map);
     // Osäker strandzon: kanten ritad lika bred som zonen (±band meter), randig.
     this.zoneLayer = L.geoJSON(null, {
@@ -150,6 +167,12 @@ export class HistoryMap {
   showSoils(features = []) {
     this.soilLayer.clearLayers();
     if (features.length) this.soilLayer.addData({ type: 'FeatureCollection', features });
+  }
+
+  /** Gamla stränder (strandvallar, högsta kustlinjen, klapper). */
+  showShores(features = []) {
+    this.shoreLayer.clearLayers();
+    if (features.length) this.shoreLayer.addData({ type: 'FeatureCollection', features });
   }
 
   /** Kartvyns ruta [väst, syd, öst, nord] och zoomnivå. */

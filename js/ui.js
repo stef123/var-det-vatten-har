@@ -29,7 +29,7 @@ import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription,
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 import { NEAREST, findNearest } from './nearest.js';
 import { buildShareLink, readShareLink } from './share.js';
-import { fetchLakeSoils, soilAt, SOIL_INFO } from './soils.js';
+import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -45,6 +45,7 @@ const state = {
   gps: null, // {point, accuracy, t}: senast kända riktiga position
   follow: false, // platsen följer GPS:en
   showSoils: true, // forna sjöar ur jordartskartan på kartan
+  showShores: true, // gamla stränder (strandvallar m.m.) på kartan
   accuracy: null,
   inSweden: false,
   sweref: null,
@@ -198,12 +199,23 @@ export function init() {
     const b = e.target.closest('[data-mc]');
     if (!b) return;
     if (b.dataset.mc === 'close') { hideMapCard(); if (map) map.clearTarget(); }
+    else if (b.dataset.mc === 'shore') shoreModelCheck(b);
     else if (mapCardId) goToRemain(mapCardId);
   });
-  els.soilToggle.addEventListener('click', () => {
-    state.showSoils = !state.showSoils;
-    els.soilToggle.setAttribute('aria-pressed', String(state.showSoils));
+  document.getElementById('shore-toggle').addEventListener('change', (e) => {
+    state.showShores = e.currentTarget.checked;
     refreshSoils();
+  });
+  els.soilToggle.addEventListener('change', () => {
+    state.showSoils = els.soilToggle.checked;
+    refreshSoils();
+  });
+  const layersBtn = document.getElementById('layers-btn');
+  const layersPanel = document.getElementById('layers-panel');
+  layersBtn.addEventListener('click', () => {
+    const open = layersPanel.hidden;
+    layersPanel.hidden = !open;
+    layersBtn.setAttribute('aria-expanded', String(open));
   });
   els.camAway.addEventListener('click', (e) => {
     const b = e.target.closest('[data-away]');
@@ -247,6 +259,7 @@ function initMap() {
   try {
     map = new HistoryMap(els.map, { onPick: (p) => { hideMapCard(); setPoint(p, 'map', null); } });
     map.onPlaceClick = (p) => onMapPlaceClick(p);
+    map.onShoreClick = (f, ll) => onMapShoreClick(f, ll);
     map.onViewChange(() => refreshSoilsSoon());
     refreshSoilsSoon();
   } catch (err) {
@@ -1870,9 +1883,8 @@ function refreshSoilsSoon() {
 
 async function refreshSoils() {
   if (!map) return;
+  refreshShores();
   const seq = ++soilSeq;
-  const legend = document.getElementById('soil-legend');
-  if (legend) legend.hidden = !state.showSoils;
   if (!state.showSoils) { map.showSoils([]); return; }
   const v = map.view();
   if (!v.box || v.zoom < SOIL_MIN_ZOOM) {
@@ -2075,4 +2087,85 @@ function setupInstall() {
     box.hidden = false;
     text.innerHTML = 'Då öppnas den som en egen app, utan adressfält. I Safari: tryck på <strong>•••</strong> bredvid adressfältet, sedan <strong>Dela</strong> <svg class="ico ico--inline" aria-hidden="true"><use href="#i-share"/></svg>, scrolla ner och välj <strong>Lägg till på hemskärmen</strong>. (Har Safari en egen Dela-knapp i verktygsfältet går det också att börja där.)';
   }
+}
+
+/* ── Gamla stränder ──────────────────────────────────────────────────── */
+
+let shoreSeq = 0;
+
+async function refreshShores() {
+  const seq = ++shoreSeq;
+  const hint = document.getElementById('shore-hint');
+  if (!state.showShores) { map.showShores([]); return; }
+  const v = map.view();
+  if (!v.box || v.zoom < SOIL_MIN_ZOOM) { map.showShores([]); hint.textContent = 'Zooma in.'; return; }
+  hint.textContent = 'Hämtar …';
+  try {
+    const fs = await fetchShoreTraces(v.box);
+    if (seq !== shoreSeq) return;
+    map.showShores(fs);
+    hint.textContent = fs.length ? 'Tryck på en linje.' : 'Inga karterade här.';
+  } catch {
+    if (seq !== shoreSeq) return;
+    hint.textContent = 'Svarar inte nu.';
+  }
+}
+
+let shoreAt = null;
+
+function onMapShoreClick(f, ll) {
+  const kind = f.properties.kind;
+  const info = SHORE_INFO[kind];
+  if (!info) return;
+  mapCardId = null;
+  shoreAt = ll ? { lat: ll.lat, lon: ll.lng, kind } : null;
+  const el = document.getElementById('map-card');
+  el.innerHTML = `<div class="map-card-head">
+      <span class="sw sw--big sw--${kind === 'hk' ? 'hk' : 'vall'}" aria-hidden="true"></span>
+      <div class="map-card-main">
+        <strong class="map-card-name">${esc(info.label)}</strong>
+        <div class="place-meta">SGU:s jordartskarta · karterad i fält</div>
+      </div>
+      <button type="button" class="ctx-btn--icon map-card-x" data-mc="close" aria-label="Stäng"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="place-date">${chipHtml('matt')} <span>Spår i terrängen</span></div>
+    <p class="map-card-text">${esc(info.text)}</p>
+    <div class="shore-check"></div>
+    ${shoreAt ? `<button type="button" class="act map-card-go" data-mc="shore"><svg class="ico" aria-hidden="true"><use href="#i-shore"/></svg><span class="act-label">Vad säger modellen här?</span></button>` : ''}`;
+  el.hidden = false;
+}
+
+/** Jämför spåret med SGU-modellen: när passerade stranden här? */
+async function shoreModelCheck(btn) {
+  if (!shoreAt) return;
+  const at = shoreAt;
+  const out = btn.parentElement.querySelector('.shore-check');
+  btn.disabled = true;
+  out.innerHTML = '<p class="pm"><span class="spinner"></span> Frågar modellen år för år …</p>';
+  const c = await findShoreCrossing(async (bp) => {
+    try { return (await queryForYear(at, bp, null)).status; } catch { return 'error'; }
+  });
+  if (shoreAt !== at) return;
+  btn.hidden = true;
+  out.innerHTML = shoreTraceHtml(c, at.kind);
+  const jump = out.querySelector('[data-jump]');
+  if (jump) jump.addEventListener('click', () => { stopPlay(); setYear(Number(jump.dataset.jump)); });
+}
+
+function shoreTraceHtml(c, kind) {
+  if (c.kind === 'unknown') return `<p>${chipHtml('okant')} Modellen kunde inte svara här.</p>`;
+  if (c.kind === 'never_shore') {
+    return `<p>${chipHtml('osakert')} <strong>Modellen säger att havet aldrig nådde hit.</strong></p>
+      <p class="pm">Spåret och modellen säger emot varandra. Stranden kan ha legat vid en issjö eller sjö,
+      eller så är modellen för grov just här. Det är så belägg prövar en modell.</p>`;
+  }
+  const when = formatYear(c.bp).replace('ca ', '');
+  const span = `${formatYear(c.from)}–${formatYear(c.to).replace('ca ', '')}`;
+  const lead = kind === 'hk'
+    ? `Enligt modellen stod havet som högst här kring ${when}.`
+    : `Enligt modellen passerade stranden här kring ${when}.`;
+  return `<p>${chipHtml('osakert')} <strong>${lead}</strong></p>
+    <p class="pm">Någon gång ${span}. Stämmer det är ${kind === 'hk' ? 'linjen' : 'vallen'} ett spår av just den stranden;
+    i södra Sverige kan stranden ha passerat flera gånger.</p>
+    <button type="button" class="btn btn--small" data-jump="${c.bp}">Visa den tiden</button>`;
 }

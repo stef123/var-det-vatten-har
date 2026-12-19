@@ -119,3 +119,58 @@ export function soilAt(point) {
   p.catch(() => atCache.delete(key));
   return p;
 }
+
+/* ── Gamla stränder: fysiska spår av forntida stränder ───────────────── */
+// Samlingen "linjer" (fält sl/sl_tx) och klapperfält i "grundlager" (jg2 = 34).
+
+/** sl-kod → sort. Exporteras för test. */
+export const SHORE_CODES = { 3234: 'strandvall', 3331: 'fornstrand', 3336: 'hk' };
+const KLAPPER = 34;
+
+export const SHORE_INFO = {
+  strandvall: {
+    label: 'Strandvall',
+    text: 'En vall av sten, grus eller sand som vågorna byggde vid en forntida strand – ett fysiskt spår av att vattnet en gång stod här.',
+  },
+  fornstrand: {
+    label: 'Fornstrand',
+    text: 'En tydlig forntida strandlinje i terrängen.',
+  },
+  hk: {
+    label: 'Högsta kustlinjen',
+    text: 'Den högsta nivå havet nådde efter istiden. Mark ovanför linjen har aldrig legat under havet.',
+  },
+  klapper: {
+    label: 'Klapper',
+    text: 'Rundslipade stenar som vågorna sköljt rena vid en forntida strand.',
+  },
+};
+
+export function shoreKind(props = {}) {
+  if (Number(props.jg2) === KLAPPER) return 'klapper';
+  return SHORE_CODES[Number(props.sl)] || null;
+}
+
+const shoreCache = new Map();
+
+/** Strandvallar, fornstränder, högsta kustlinjen och klapperfält inom rutan. */
+export function fetchShoreTraces(box) {
+  const b = snapBox(box);
+  const key = b.join(',');
+  if (shoreCache.has(key)) return shoreCache.get(key);
+  const get = (col, cql) => fetch(`${API}/${col}/items?${new URLSearchParams({
+    f: 'application/geo+json', limit: '1000', bbox: key, 'filter-lang': 'cql-text', filter: cql,
+  })}`).then((r) => {
+    if (!r.ok) throw new Error(`SGU ${r.status}`);
+    return r.json();
+  });
+  const p = Promise.all([
+    get('linjer', `sl IN (${Object.keys(SHORE_CODES).join(',')})`),
+    get('grundlager', `jg2 = ${KLAPPER}`),
+  ]).then(([l, g]) => [...(g.features || []), ...(l.features || [])]
+    .map((f) => ({ ...f, properties: { ...f.properties, kind: shoreKind(f.properties) } }))
+    .filter((f) => f.properties.kind));
+  shoreCache.set(key, p);
+  p.catch(() => shoreCache.delete(key));
+  return p;
+}
