@@ -1235,3 +1235,8 @@ body[data-tab="karta"] .stage {
 }
 .place-list > .place.open .place-name { color: var(--ink); }
 .place-list > .place.open .act:not(:disabled):not([aria-expanded="true"]) { background: #fbfcfb; border-color: var(--clay); }
+
+/* Fältanteckningar: stående uppslag, visa hela sidan */
+.photo--doc { width: 150px; height: 130px; background: #f6f1e4; }
+.photo--doc img { object-fit: contain; }
+.photo-dialog img { touch-action: pinch-zoom; }

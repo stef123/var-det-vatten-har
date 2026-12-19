@@ -30,6 +30,7 @@ import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './run
 import { NEAREST, findNearest } from './nearest.js';
 import { buildShareLink, readShareLink } from './share.js';
 import { snapshotMap } from './snapshot.js';
+import { fetchFieldNotes } from './fieldnotes.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -1181,6 +1182,13 @@ function checkCardButtons(li) {
       else if (ph.isConnected) setActLabel(ph, `Bilder (${n})`);
     }).catch(() => {});
   }
+  const nb = li.querySelector('[data-act="notes"]');
+  if (nb && li.dataset.uuid) {
+    fetchFieldNotes(li.dataset.uuid).then((ns) => {
+      if (!ns.length) greyOut(nb, 'Inga fältanteckningar');
+      else setActLabel(nb, `Fältanteckningar (${ns.length})`);
+    }).catch(() => {});
+  }
   const info = li.querySelector('[data-act="info"]');
   if (info && li.dataset.uuid) {
     fetchDetail(li.dataset.uuid).then((d) => {
@@ -1261,7 +1269,7 @@ function openPhoto(b) {
     : '';
   dlg.innerHTML = `<figure>
       <img src="${esc(b.dataset.large)}" alt="${esc(b.dataset.cap)}">
-      <figcaption>${esc(b.dataset.cap)} · SHFA · ${esc(b.dataset.lic)}${page}</figcaption>
+      <figcaption>${esc(b.dataset.cap)} · ${esc(b.dataset.org || 'SHFA')} · ${esc(b.dataset.lic)}${page}</figcaption>
     </figure>
     <button type="button" class="btn" data-close>Stäng</button>`;
   if (dlg.showModal) dlg.showModal();
@@ -1290,6 +1298,7 @@ function placeHtml(p) {
   const photos = p.source === 'raa' && mayHaveRockArtImages(p)
     ? actBtn('photos', p.id, 'i-image', 'Bilder', ' aria-expanded="false"')
     : '';
+  const notes = uuid ? actBtn('notes', p.id, 'i-notes', 'Fältanteckningar', ' aria-expanded="false"') : '';
   // Hopfälld rad: symbol, namn, avstånd, synlighet. Tryck = resten.
   return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
     <button type="button" class="place-head" data-act="toggle" aria-expanded="false" aria-controls="pb-${domId(p.id)}">
@@ -1307,8 +1316,9 @@ function placeHtml(p) {
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
       <div class="place-photos" data-photos="${p.id}"></div>
+      <div class="place-photos" data-notes="${p.id}"></div>
       <div class="place-info" data-info="${p.id}"></div>
-      <div class="place-links">${info}${go}${shore}${photos}${movetoBtn(p)}${links.join('')}</div>
+      <div class="place-links">${info}${go}${shore}${photos}${notes}${movetoBtn(p)}${links.join('')}</div>
     </div>
   </li>`;
 }
@@ -1356,6 +1366,8 @@ async function onPlacesClick(e) {
     showDetail(b.dataset.id, b);
   } else if (act === 'photos') {
     showPhotos(b.dataset.id, b);
+  } else if (act === 'notes') {
+    showNotes(b.dataset.id, b);
   } else if (act === 'photo') {
     openPhoto(b);
   } else if (act === 'go') {
@@ -2301,4 +2313,43 @@ async function saveMapImage(btn) {
     btn.disabled = false;
     label.textContent = was;
   }
+}
+
+/* ── Fältanteckningar (inventeringsböcker) ───────────────────────────── */
+
+async function showNotes(id, btn) {
+  const p = findPlace(id);
+  const out = scopeOf(btn).querySelector(`[data-notes="${cssId(id)}"]`);
+  const uuid = p && p.source === 'raa' ? raaUuid(p) : null;
+  if (!p || !out || !uuid) return;
+  if (out.dataset.open === '1') {
+    out.dataset.open = '';
+    out.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  out.dataset.open = '1';
+  btn.setAttribute('aria-expanded', 'true');
+  out.innerHTML = '<span class="spinner"></span> Letar i Riksantikvarieämbetets arkiv …';
+  let notes;
+  try {
+    notes = await fetchFieldNotes(uuid);
+  } catch {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta fältanteckningar just nu.</p>`;
+    return;
+  }
+  if (out.dataset.open !== '1') return;
+  if (!notes.length) {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Arkivet har inga inskannade fältanteckningar för den här lämningen.</p>`;
+    return;
+  }
+  const btns = notes.map((n, i) => `<button type="button" class="photo photo--doc" data-act="photo" data-group="d" data-i="${i}"
+      data-large="${esc(n.full)}" data-cap="${esc(n.label)}" data-lic="${esc(n.license)}" data-org="Riksantikvarieämbetet" data-page="${esc(n.link)}">
+      <img src="${esc(n.thumb)}" alt="${esc(n.label)}" loading="lazy" decoding="async">
+      <span class="photo-type">${n.kind === 'inventeringsbok' ? `Uppslag${n.page ? ` ${n.page}` : ''}` : esc(n.kind === 'bild' ? 'Bild' : 'Dokument')}</span>
+    </button>`).join('');
+  out.innerHTML = `<div class="photos-head">${chipHtml('matt')} <span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
+    <div class="photo-strip">${btns}</div>
+    <p class="fine">Handskrivna uppslag ur inventeringsböckerna, inskannade av Riksantikvarieämbetet (CC0). Ett uppslag kan gälla flera lämningar.
+    Året står ofta på uppslaget. Tryck för att förstora.</p>`;
 }
