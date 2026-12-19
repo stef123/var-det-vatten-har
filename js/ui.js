@@ -153,7 +153,6 @@ export function init() {
   }));
   els.viewCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
   els.view3d.addEventListener('click', () => setMode('3d'));
-  els.statusbar.addEventListener('click', () => setTab('om'));
   const srcDlg = document.getElementById('sources-dialog');
   document.getElementById('sources-open').addEventListener('click', () => {
     if (srcDlg.showModal) srcDlg.showModal();

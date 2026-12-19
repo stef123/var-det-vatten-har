@@ -63,11 +63,10 @@
   </header>
 
   <!-- Statusraden: tid + kort svar, på alla flikar. Tryck = Om platsen. -->
-  <button type="button" id="statusbar" class="statusbar" aria-describedby="status-summary">
+  <header id="statusbar" class="statusbar">
     <span class="year"><span id="year-label">Idag</span> <span id="year-sub" class="year-sub"></span></span>
     <span id="status-summary" class="status-summary" aria-live="polite">Välj en plats</span>
-    <svg class="ico status-chev" aria-hidden="true"><use href="#i-right"/></svg>
-  </button>
+  </header>
 
   <!-- Sammanhang: vems tid som visas, och om platsen är flyttad till en lämning. -->
   <div id="ctxbar" class="ctxbar" hidden aria-live="polite"></div>

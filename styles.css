@@ -1138,3 +1138,7 @@ body[data-tab="karta"] .stage {
 .doc-why dl { margin: 6px 0 0; }
 .doc-why dt { font-weight: 600; margin-top: 6px; }
 .doc-why dd { margin: 2px 0 0; color: var(--ink-2); }
+
+/* Huvudet är ingen knapp längre (Om platsen har sin egen flik). */
+.statusbar { cursor: default; grid-template-columns: 1fr; grid-template-areas: "year" "sum"; }
+.statusbar:hover { background: var(--head-bg); }
