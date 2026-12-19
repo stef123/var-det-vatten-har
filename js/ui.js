@@ -1127,7 +1127,7 @@ function placeHtml(p) {
   if (p.registry && p.registry.url) links.push(`<a href="${p.registry.url}" target="_blank" rel="noopener">Fornsök</a>`);
   else if (p.registry) links.push(`<span>RAÄ ${esc(p.registry.ref)}</span>`);
   if (p.osmUrl) links.push(`<a href="${p.osmUrl}" target="_blank" rel="noopener">OpenStreetMap</a>`);
-  const pos = p.errorM != null ? ` <span class="pm">(läge ±\u00a0${Math.max(1, p.errorM)}\u00a0m)</span>` : '';
+  const pos = p.errorM != null ? ` <span class="pm" title="Lägesosäkerhet i registret">· ±\u00a0${Math.max(1, p.errorM)}\u00a0m</span>` : '';
   const maybe = p.bedomning === 'Möjlig fornlämning'
     ? `<div class="place-date">${chipHtml('osakert')} <span>Möjlig fornlämning, behöver utredas</span></div>`
     : '';

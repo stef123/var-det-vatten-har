@@ -990,3 +990,19 @@ body[data-tab="karta"] .stage {
 .nearest-sub { margin: 12px 0 4px; font-weight: 600; font-size: 0.85rem; color: var(--ink-2); }
 .nearest-out .btn .ico { width: 18px; height: 18px; }
 .map-target .glyph { width: 40px; height: 40px; padding: 5px; border-width: 3px; box-shadow: 0 0 0 3px var(--rust), 0 2px 10px rgba(31, 28, 24, 0.5); }
+
+/* Lämningar, tätare: liten symbol, innehållet i full bredd, något mindre text. */
+.place-head { gap: 10px; padding: 8px 0; min-height: 52px; }
+.place-glyph { width: 34px; height: 34px; }
+.place-glyph svg { width: 22px; height: 22px; }
+.place-name { font-size: 1rem; }
+.place-ref { font-size: 0.8rem; }
+.place-meta { font-size: 0.875rem; margin-top: 0; }
+.place-vis { font-size: 0.85rem; }
+.place-body { padding: 0 0 12px; font-size: 0.9rem; }
+.place-then, .place-info, .place-rune { font-size: 0.9rem; }
+.place-date { font-size: 0.8rem; }
+.place-links { gap: 6px 8px; }
+.rune-translit { font-size: 0.9rem; }
+.nearest-head { font-size: 0.95rem; }
+.place-list > .place { padding: 2px 0; }

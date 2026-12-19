@@ -14,7 +14,8 @@ import { fetchRaaFeatures, normalizeRaa, classifyRaa, RAA_REACH } from './herita
 import { searchRunes, fetchRune, whereNow } from './runes.js';
 
 export const NEAREST = [
-  { key: 'runsten', label: 'runsten', types: ['runsten'], source: 'srdb' },
+  { key: 'runsten', label: 'runsten', types: ['runsten'], source: 'srdb', text: 'runsten', standing: true },
+  { key: 'runinskrift', label: 'runinskrift (även föremål)', types: ['runsten'], source: 'srdb' },
   { key: 'hallristning', label: 'hällristning', types: ['hallristning'], like: ['%hällristning%', '%hällmålning%', '%skålgrop%'] },
   { key: 'rose', label: 'röse', types: ['rose'], like: ['%röse%'] },
   { key: 'gravhog', label: 'gravhög', types: ['gravhog'], like: ['hög%', '%gravhög%'] },
@@ -89,7 +90,7 @@ export function findNearest(point, kindKey, { onProgress } = {}) {
   const key = `${kindKey}|${point.lat.toFixed(4)}|${point.lon.toFixed(4)}`;
   if (cache.has(key)) return cache.get(key);
   const kind = NEAREST.find((k) => k.key === kindKey);
-  const p = (kind.source === 'srdb' ? nearestRunes(point, onProgress) : nearestRaa(point, kind, onProgress)).catch(
+  const p = (kind.source === 'srdb' ? nearestRunes(point, kind, onProgress) : nearestRaa(point, kind, onProgress)).catch(
     () => ({ status: 'error', places: [], searchedM: 0, source: kind.source || 'raa' })
   );
   cache.set(key, p);
@@ -151,27 +152,43 @@ export function runeAsPlace(r, point) {
   };
 }
 
-async function runesIn(point, halfM, seen) {
-  const { ids } = await searchRunes(point, halfM);
+/**
+ * Står den ute som en sten (eller häll) i landskapet? Mynt, kammar, runben,
+ * dopfuntar och stenar i museer räknas inte. Exporteras för test.
+ */
+export function isStandingStone(r) {
+  const obj = String(r.object || '').toLowerCase();
+  if (!/runsten|ristad sten|rest sten|runhäll|berghäll|häll|block|stenpelare/.test(obj)) return false;
+  if (/gravhäll/.test(obj)) return false; // liggande gravhällar, oftast i kyrkor
+  if (/museum|museet|shm\b|magasin|statens historiska/i.test(r.placering || '')) return false;
+  return true;
+}
+
+async function runesIn(point, halfM, seen, kind) {
+  const { ids } = await searchRunes(point, halfM, { text: kind.text || null, hits: 40 });
   const fresh = ids.filter((id) => !seen.has(id));
   fresh.forEach((id) => seen.add(id));
   const recs = await pool(fresh, 3, (id) => fetchRune(id).catch(() => null));
-  return recs.filter(Boolean).map((r) => runeAsPlace(r, point)).filter(Boolean);
+  return recs
+    .filter(Boolean)
+    .filter((r) => !kind.standing || isStandingStone(r))
+    .map((r) => runeAsPlace(r, point))
+    .filter(Boolean);
 }
 
-async function nearestRunes(point, onProgress) {
+async function nearestRunes(point, kind, onProgress) {
   const seen = new Set();
   let list = [];
   for (const km of RUNE_BOXES_KM) {
     const half = km * 1000;
-    list = list.concat(await runesIn(point, half, seen));
+    list = list.concat(await runesIn(point, half, seen, kind));
     if (onProgress) onProgress(half);
     if (!list.length) continue;
     list.sort((a, b) => a.distanceM - b.distanceM);
     // Rutan är kvadratisk: en träff i hörnet kan ligga längre bort än en
     // utanför rutan. Sök en gång till ut till den närmastes avstånd.
     if (list[0].distanceM > half) {
-      list = list.concat(await runesIn(point, Math.ceil(list[0].distanceM), seen));
+      list = list.concat(await runesIn(point, Math.ceil(list[0].distanceM), seen, kind));
       list.sort((a, b) => a.distanceM - b.distanceM);
     }
     // Samma sten kan stå med flera inskrifter; behåll en per plats.

@@ -135,15 +135,15 @@ export function whereNow(r) {
 }
 
 /** Sök inskrifter i en ruta runt punkten. Ger id:n (högst MAX_RUNES). */
-export async function searchRunes(point, radiusM) {
+export async function searchRunes(point, radiusM, { text = null, hits = MAX_RUNES } = {}) {
   const dLat = radiusM / 111320;
   const dLon = radiusM / (111320 * Math.cos((point.lat * Math.PI) / 180));
   const box = [point.lon - dLon, point.lat - dLat, point.lon + dLon, point.lat + dLat].map((v) => v.toFixed(5)).join(' ');
   const q = new URLSearchParams({
     method: 'search',
-    hitsPerPage: String(MAX_RUNES),
+    hitsPerPage: String(hits),
     recordSchema: 'presentation',
-    query: `serviceName=srdb AND boundingBox=/WGS84 "${box}"`,
+    query: `serviceName=srdb AND boundingBox=/WGS84 "${box}"${text ? ` AND text=${text}` : ''}`,
   });
   const res = await fetch(`${SEARCH}?${q}`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`K-samsök ${res.status}`);
