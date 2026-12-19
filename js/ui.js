@@ -1332,9 +1332,26 @@ async function onPlacesClick(e) {
   } else if (act === 'toggle') {
     const li = b.closest('li.place');
     const open = !li.classList.contains('open');
+    // Bara en lämning öppen i taget (inom samma lista eller "närmaste"-rutan).
+    if (open) {
+      const scope = li.closest('#nearest-out') || els.placesBody;
+      for (const other of scope.querySelectorAll('li.place.open')) {
+        if (other === li) continue;
+        other.classList.remove('open');
+        const h = other.querySelector('[data-act="toggle"]');
+        if (h) h.setAttribute('aria-expanded', 'false');
+      }
+    }
     li.classList.toggle('open', open);
     b.setAttribute('aria-expanded', String(open));
-    if (open) checkCardButtons(li);
+    if (open) {
+      checkCardButtons(li);
+      // Håll rubriken synlig när kortet ovanför fälls ihop.
+      requestAnimationFrame(() => {
+        const r = li.getBoundingClientRect();
+        if (r.top < 0 || r.top > window.innerHeight * 0.6) li.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    }
   } else if (act === 'info') {
     showDetail(b.dataset.id, b);
   } else if (act === 'photos') {

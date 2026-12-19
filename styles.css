@@ -1222,3 +1222,16 @@ body[data-tab="karta"] .stage {
   background: var(--ink); color: var(--surface); border: 3px solid var(--surface);
   box-shadow: 0 1px 6px rgba(31, 28, 24, 0.45); font: 600 0.85rem var(--ui); }
 .leaflet-control-scale-line { border-color: var(--ink); color: var(--ink); background: rgba(243, 245, 243, 0.85); font: 500 0.72rem var(--ui); }
+
+/* Den öppna lämningen: ljus yta med hel mörk kant, så att den syns tydligt i listan. */
+.place-list > .place.open {
+  background: var(--surface);
+  border: var(--rule);
+  border-radius: var(--r);
+  margin: 6px -10px;
+  padding: 2px 10px 8px;
+  box-shadow: 0 2px 10px rgba(31, 28, 24, 0.16);
+  border-bottom-color: transparent;
+}
+.place-list > .place.open .place-name { color: var(--ink); }
+.place-list > .place.open .act:not(:disabled):not([aria-expanded="true"]) { background: #fbfcfb; border-color: var(--clay); }
