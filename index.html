@@ -85,7 +85,10 @@
       <div id="map" class="map"></div>
       <div id="diorama" class="diorama" hidden>
         <canvas aria-label="3D-modell av terrängen runt platsen med den forna vattennivån. Dra för att vrida."></canvas>
-        <p id="diorama-note" class="diorama-note" role="status"></p>
+        <details class="diorama-info">
+          <summary><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>Om 3D-vyn</span></summary>
+          <p id="diorama-note" class="diorama-note" role="status"></p>
+        </details>
       </div>
       <p id="map-hint" class="stage-hint">Tryck på kartan för att välja en plats</p>
       <div id="map-fallback" class="map-fallback" hidden>
