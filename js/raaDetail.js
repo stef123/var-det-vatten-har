@@ -29,6 +29,39 @@ function val(v) {
   return String(v);
 }
 
+/**
+ * Rensa registrets beskrivning: ta bort standardfrasen om kvalitetssäkring
+ * (appen säger det redan en gång), lägg tillbaka mellanslag som försvunnit
+ * vid migreringen och dela upp numrerade delar ("2) …") på egna rader.
+ * Exporteras för test.
+ * @returns {string[]} stycken
+ */
+export function cleanDescription(text) {
+  if (!text) return [];
+  let t = String(text)
+    .replace(/\s*Beskrivningen är inte kvalitetssäkrad\.?/gi, ' ')
+    .replace(/\s*Information(en)? kan saknas, vara felaktig eller inaktuell\.?/gi, ' ')
+    .replace(/\s*Se även Inventeringsbok\.?/gi, ' ')
+    .replace(/([a-zåäö])\.(?=[A-ZÅÄÖ0-9])/g, '$1. ')
+    .replace(/([a-zåäö.])(?=[2-9]\)|1\d\))/g, '$1 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t ? t.split(/ (?=(?:[2-9]|1\d)\) )/).map((s) => s.trim()).filter(Boolean) : [];
+}
+
+/** Värden som inte säger något (okänt, eller samma för nästan alla lämningar). */
+const UNINFORMATIVE = {
+  skadestatus: /^(okänd|ej bedömd|uppgift saknas)$/i,
+  undersokning: /^(okänd|ej undersökt|uppgift saknas)$/i,
+  aktualitet: /^(bekräftad i fält|okänd|uppgift saknas)$/i,
+};
+/** Visa bara uppgifter som säger något. Exporteras för test. */
+export function informative(key, value) {
+  if (!value || !String(value).trim()) return false;
+  const re = UNINFORMATIVE[key];
+  return !(re && re.test(String(value).trim()));
+}
+
 /** Tolka JSON-LD-posten till ett platt objekt (testbar utan nät). */
 export function parseDetail(json) {
   const g = (json && json['@graph']) || [];

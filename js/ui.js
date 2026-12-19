@@ -25,7 +25,7 @@ import { loadPollen, nearestSites, siteKind } from './pollen.js';
 import { Diorama } from './diorama.js';
 import { fetchImages, mayHaveRockArtImages } from './shfa.js';
 import { forestModel, speciesText } from './forest.js';
-import { raaUuid, fetchDetail, visibilityOf, periodsMentioned } from './raaDetail.js';
+import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription, informative } from './raaDetail.js';
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 import { NEAREST, findNearest } from './nearest.js';
 
@@ -985,13 +985,13 @@ function fillCardDetail(li, d) {
 
 function detailHtml(d) {
   const rows = [];
-  if (d.beskrivning) rows.push(`<p class="detail-text">${esc(d.beskrivning)}</p>`);
+  for (const para of cleanDescription(d.beskrivning)) rows.push(`<p class="detail-text">${esc(para)}</p>`);
   const dl = [];
-  if (d.terrang) dl.push(['Terräng', d.terrang]);
-  if (d.orientering) dl.push(['Hitta dit', d.orientering]);
-  if (d.aktualitet) dl.push(['Status', d.aktualitet]);
-  if (d.skadestatus) dl.push(['Skador', d.skadestatus]);
-  if (d.undersokning) dl.push(['Undersökt', d.undersokning]);
+  if (informative('terrang', d.terrang)) dl.push(['Terräng', d.terrang]);
+  if (informative('orientering', d.orientering)) dl.push(['Hitta dit', d.orientering]);
+  if (informative('aktualitet', d.aktualitet)) dl.push(['Status', d.aktualitet]);
+  if (informative('skadestatus', d.skadestatus)) dl.push(['Skador', d.skadestatus]);
+  if (informative('undersokning', d.undersokning)) dl.push(['Undersökt', d.undersokning]);
   const where = [d.socken && `${d.socken} socken`, d.kommun && `${d.kommun} kommun`, d.landskap].filter(Boolean).join(', ');
   if (where) dl.push(['Plats', where]);
   if (dl.length) {
@@ -1155,7 +1155,7 @@ function placeHtml(p) {
       <svg class="ico place-chev" aria-hidden="true"><use href="#i-down"/></svg>
     </button>
     <div class="place-body" id="pb-${domId(p.id)}">
-      <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
+      ${T.level === 'okant' && T.span === 'ålder okänd' ? '' : `<div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>`}${maybe}
       <div class="place-hint"></div>
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
@@ -1362,7 +1362,7 @@ function runeOnlyHtml(p) {
       <svg class="ico place-chev" aria-hidden="true"><use href="#i-down"/></svg>
     </button>
     <div class="place-body" id="pb-${domId(p.id)}">
-      <div class="place-date">${runeDateHtml(r)}</div>
+      ${runeSpanText(r) ? `<div class="place-date">${runeDateHtml(r)}</div>` : ''}
       ${runeBlockHtml(r)}
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>

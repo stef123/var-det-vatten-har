@@ -9,7 +9,7 @@
  * sparas i en separat datacache (se DATA_RULES nedan).
  */
 
-const CACHE_NAME = 'vatten-har-v26';
+const CACHE_NAME = 'vatten-har-v27';
 const APP_SHELL = [
   './',
   './index.html',
