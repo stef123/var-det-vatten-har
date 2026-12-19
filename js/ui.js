@@ -50,7 +50,7 @@ const state = {
   pollen: [],
   placeSeq: 0,
   places: null, // {status, places, radiusM}
-  placeFilter: 'sevarda',
+  placeFilter: 'allt', // filtret är borttaget ur gränssnittet: alla lämningar, närmast först
   placeLimit: 8,
 };
 
@@ -541,9 +541,18 @@ function renderAnswer(r) {
     html += howDoWeKnow(r, bp, level, distanceLine(r));
   }
   els.answer.innerHTML = html;
-  setStatus(word, level, st === 'error' ? 'Försök igen under Om platsen.' : distanceLine(r));
+  setStatus(word, level, st === 'error' ? 'Försök igen under Om platsen.' : statusLine(r));
   const retry = document.getElementById('retry');
   if (retry) retry.addEventListener('click', refreshResult);
+}
+
+/** Kortaste möjliga avståndsrad för statusraden: "strand ca 1,1 km åt öster". */
+function statusLine(r) {
+  const d = r.distanceM;
+  if (d == null || !r.nearest || !state.point) return r.status === 'land' ? 'långt till vatten' : '';
+  const dir = compassWord(bearingDeg(state.point.lon, state.point.lat, r.nearest.lon, r.nearest.lat));
+  const what = r.status === 'water' ? 'land' : r.status === 'ice' ? 'iskant' : 'strand';
+  return `${what} ${fmtDist(d)} åt ${dir}`;
 }
 
 /** Kort svar i statusraden (syns på alla flikar). */
@@ -855,14 +864,7 @@ function renderPlaces() {
   // Filter (visa bara de som finns).
   const counts = {};
   for (const p of r.places) counts[p.type] = (counts[p.type] || 0) + 1;
-  els.placesFilter.innerHTML = FILTERS.filter((f) => !f.types || f.types.some((t) => counts[t]))
-    .map(
-      (f) =>
-        `<button type="button" class="era" data-filter="${f.key}" aria-pressed="${state.placeFilter === f.key}">${f.label} <span class="count">${
-          f.types ? f.types.reduce((a, t) => a + (counts[t] || 0), 0) : r.places.length
-        }</span></button>`
-    )
-    .join('');
+  els.placesFilter.innerHTML = '';
 
   if (r.status === 'error') {
     els.placesBody.innerHTML = `<div class="veg-empty">${chipHtml('okant')}<p>Kunde inte hämta fornlämningar just nu.</p>

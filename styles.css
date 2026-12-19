@@ -913,3 +913,34 @@ body[data-tab="karta"] .stage {
 }
 .statusbar .year { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .statusbar .year-sub { display: inline; margin: 0; }
+
+/* ── Kompaktare (2026-12-19) ─────────────────────────────────────────── */
+/* Smalare tidslinje. */
+:root { --rail-w: 50px; }
+.rail { padding-left: 8px; gap: 4px; }
+.core-wrap { width: 30px; }
+.rail-end { font-size: 0.72rem; }
+.rail-play { width: 38px; height: 38px; min-height: 38px; }
+@media (min-width: 900px) {
+  :root { --rail-w: 72px; }
+  .core-wrap { width: 40px; }
+}
+
+/* Lägre topp: appnamnet bara för skärmläsare på mobil; statusraden på två korta rader. */
+@media (max-width: 899px) {
+  .topbar { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; padding: 0; }
+}
+.statusbar { padding: calc(6px + env(safe-area-inset-top)) 12px 6px; gap: 0 6px; }
+@media (min-width: 900px) { .statusbar { padding-top: 6px; } }
+.statusbar .year { font-size: 1.02rem; line-height: 1.25; gap: 0 6px; }
+.statusbar .year-sub { font-size: 0.8rem; }
+.status-summary { flex-wrap: nowrap; gap: 6px; font-size: 0.85rem; overflow: hidden; white-space: nowrap; }
+.status-summary .st-line { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status-summary .cert { font-size: 0.78rem; gap: 4px; }
+.status-summary .cert-swatch { width: 12px; height: 12px; }
+.status-chev { width: 18px; height: 18px; }
+
+.places > .panel-title { font-size: 1.2rem; margin: 0 0 4px; }
+/* Lämningsfliken: ingen ram runt listan, rubriken på en rad. */
+.places[data-panel] { border: 0; background: none; padding: 0; }
+.places > .panel-title { font-size: 1.1rem; }
