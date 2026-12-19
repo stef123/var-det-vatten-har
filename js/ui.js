@@ -227,6 +227,7 @@ export function init() {
 
   setYear(0, { query: false });
   renderVeg();
+  setupInstall();
   const shared = readShareLink(location.hash);
   if (shared) applyShareLink(shared);
   else locate({ auto: true });
@@ -2039,3 +2040,39 @@ function goToRemain(id) {
   if (!openRemainCard(id)) flashPlace('Lämningen finns inte i listan just nu.');
 }
 
+
+/* ── Installera som app ──────────────────────────────────────────────── */
+// Android/Chrome/Edge: webbläsarens egen installationsruta (beforeinstallprompt).
+// iPhone/iPad: Safari har ingen sådan – visa hur man gör (Dela → Lägg till på hemskärmen).
+
+function isStandalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+}
+
+function setupInstall() {
+  const box = document.getElementById('install');
+  const btn = document.getElementById('install-btn');
+  const text = document.getElementById('install-text');
+  if (!box || isStandalone()) return;
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferred = e;
+    box.hidden = false;
+    btn.hidden = false;
+  });
+  btn.addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    try { await deferred.userChoice; } catch { /* avbrutet */ }
+    deferred = null;
+    btn.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { box.hidden = true; });
+  const ua = navigator.userAgent || '';
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (iOS) {
+    box.hidden = false;
+    text.innerHTML = 'Då öppnas den som en egen app, utan adressfält. I Safari: tryck på <strong>Dela</strong> <svg class="ico ico--inline" aria-hidden="true"><use href="#i-share"/></svg> och välj <strong>Lägg till på hemskärmen</strong>.';
+  }
+}

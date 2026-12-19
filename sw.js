@@ -9,7 +9,7 @@
  * sparas i en separat datacache (se DATA_RULES nedan).
  */
 
-const CACHE_NAME = 'vatten-har-v38';
+const CACHE_NAME = 'vatten-har-v41';
 const APP_SHELL = [
   './',
   './index.html',
@@ -38,6 +38,8 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/apple-touch-icon.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/favicon-64.png',
 ];
 
 self.addEventListener('install', (event) => {

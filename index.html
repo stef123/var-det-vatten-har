@@ -5,8 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Var det vatten här?</title>
   <meta name="description" content="Se hur platsen där du står såg ut förr — hav, is eller land, skog och träd — och hur säkert vi vet det. Bygger på öppna data från SGU och LandClim." />
-  <meta name="theme-color" content="#dfe3e1" />
+  <meta name="theme-color" content="#24302d" />
+  <!-- Som en app på hemskärmen: utan adressfält -->
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Vattenhär" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="preload" href="fonts/FiraSans-Regular.woff" as="font" type="font/woff" crossorigin />
@@ -216,6 +222,13 @@
     </section>
 
 
+
+    <!-- Installera som app (visas bara när det går och inte redan är gjort) -->
+    <section id="install" class="install" hidden aria-labelledby="install-title">
+      <h3 id="install-title" class="om-sub">Lägg appen på hemskärmen</h3>
+      <p id="install-text">Då öppnas den som en egen app, utan adressfält, och fungerar bättre utomhus.</p>
+      <button type="button" id="install-btn" class="btn btn--primary" hidden>Installera appen</button>
+    </section>
 
     <footer class="foot">
       <p>Allt du ser om forntiden är modeller byggda på mätningar. Appen visar alltid hur säker bilden är.</p>

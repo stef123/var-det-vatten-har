@@ -1164,3 +1164,11 @@ body[data-tab="karta"] .stage {
 .map-card-go .act-label { flex: 1; }
 .map-place { cursor: pointer; }
 .stage:has(#map-card:not([hidden])) #locate-btn { display: none; }
+
+/* Installera som app */
+.install[hidden] { display: none; }
+.install { margin: 18px 0 8px; padding: 12px 14px; border: var(--rule); border-radius: var(--r); background: var(--surface); }
+.install p { margin: 4px 0 10px; }
+.ico--inline { width: 16px; height: 16px; vertical-align: -3px; }
+/* Som app med genomskinlig statusrad (iOS): huvudet går upp under klockan. */
+@media (display-mode: standalone) { .statusbar { padding-top: calc(10px + env(safe-area-inset-top)); } }

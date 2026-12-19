@@ -2,14 +2,14 @@
   "id": "index.html",
   "name": "Var det vatten här?",
   "short_name": "Vattenhär",
-  "description": "Utforska om din plats i Sverige låg under vatten vid en tidpunkt i historien, baserat på SGU:s Strandförskjutningsmodell.",
+  "description": "Se hur platsen där du står såg ut förr – hav, is eller land, skog, sjöar och fornlämningar – och hur säkert vi vet det.",
   "lang": "sv",
-  "start_url": "index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#dfe3e1",
-  "theme_color": "#dfe3e1",
+  "background_color": "#24302d",
+  "theme_color": "#24302d",
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -22,6 +22,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
