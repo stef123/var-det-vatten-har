@@ -1006,3 +1006,53 @@ body[data-tab="karta"] .stage {
 .rune-translit { font-size: 0.9rem; }
 .nearest-head { font-size: 0.95rem; }
 .place-list > .place { padding: 2px 0; }
+
+/* ── Sammanhangsraden: vems tid, och flyttad plats ─────────────────── */
+.ctxbar {
+  flex: none; display: grid; gap: 4px;
+  padding: 6px 14px; background: var(--surface);
+  border-bottom: 1px solid var(--clay-pale); border-left: 4px solid var(--rust);
+  font-size: 0.875rem;
+}
+.ctxbar[hidden] { display: none; }
+.ctx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+.ctx-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-k { font-weight: 700; }
+.ctx-pm { color: var(--ink-2); }
+.ctx-acts { display: flex; gap: 6px; flex: none; }
+.ctx-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; min-width: 40px; padding: 0 12px; justify-content: center;
+  font: 600 0.85rem var(--ui); color: var(--ink); background: var(--ground);
+  border: var(--rule); border-radius: var(--r); cursor: pointer;
+}
+.ctx-btn .ico { width: 18px; height: 18px; }
+.ctx-btn--icon { padding: 0; }
+.ctx-btn--main { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+@media (min-width: 900px) { .ctxbar { padding-left: 20px; } }
+@media (max-width: 479px) { .ctx-pm { display: none; } }
+
+/* Knapp utan innehåll bakom: grå, streckad, inte klickbar. */
+.btn:disabled, .btn.is-empty { opacity: 0.55; border-style: dashed; cursor: default; background: transparent; }
+
+/* ── Lämningskortens knappar: ett lugnt rutnät med ikon + text ───────── */
+.place-links {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px; margin-top: 10px; font-size: 0.82rem;
+}
+@media (min-width: 600px) { .place-links { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.act {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 6px 10px;
+  font: 600 0.82rem/1.2 var(--ui); color: var(--ink); text-align: left; text-decoration: none;
+  background: var(--surface); border: 1px solid var(--clay-pale); border-radius: var(--r);
+  cursor: pointer;
+}
+.act .ico { flex: none; width: 18px; height: 18px; color: var(--ink-2); }
+.act-label { min-width: 0; }
+.act:hover { border-color: var(--ink-2); }
+.act[aria-expanded="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.act[aria-expanded="true"] .ico { color: var(--surface); }
+.act--link { font-weight: 500; }
+.act:disabled { opacity: 1; color: var(--ink-2); background: transparent; border-style: dashed; cursor: default; }
+.act:disabled .ico { opacity: 0.5; }

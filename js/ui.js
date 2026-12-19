@@ -36,7 +36,10 @@ const CORE_CONCURRENCY = 2;
 
 const state = {
   point: null,
-  source: null, // 'gps' | 'map'
+  source: null, // 'gps' | 'map' | 'lamning'
+  placeLabel: null, // namnet på lämningen när platsen är flyttad dit
+  home: null, // {point, source, accuracy}: platsen före "Gör till vald plats"
+  focus: null, // {id, name, bp, place}: tiden kommer från en lämning
   accuracy: null,
   inSweden: false,
   sweref: null,
@@ -91,6 +94,7 @@ export function init() {
     camForest: $('cam-forest'),
     locateBtn: $('locate-btn'),
     placeLine: $('place-line'),
+    ctxbar: $('ctxbar'),
     answer: $('answer'),
     yearLabel: $('year-label'),
     yearSub: $('year-sub'),
@@ -179,6 +183,7 @@ export function init() {
   });
   els.placesBody.addEventListener('click', onPlacesClick);
   els.nearestOut.addEventListener('click', onPlacesClick);
+  els.ctxbar.addEventListener('click', onCtxClick);
   for (const k of NEAREST) els.nearestType.add(new Option(k.label, k.key));
   els.nearestType.addEventListener('change', () => runNearest());
 
@@ -321,8 +326,11 @@ async function locate({ auto }) {
   }
 }
 
-function setPoint(point, source, accuracy) {
+function setPoint(point, source, accuracy, { label = null, keepHome = false } = {}) {
   stopPlay();
+  if (!keepHome) state.home = null;
+  state.placeLabel = source === 'lamning' ? label : null;
+  state.focus = null;
   state.placeSeq++;
   state.point = point;
   state.source = source;
@@ -330,9 +338,10 @@ function setPoint(point, source, accuracy) {
   state.inSweden = isProbablyInSweden(point.lat, point.lon);
   state.sweref = state.inSweden ? safeSweref(point) : null;
   state.result = null;
-  if (map) map.setPoint(point, { accuracy: state.accuracy, fly: source === 'gps' });
+  if (map) map.setPoint(point, { accuracy: state.accuracy, fly: source !== 'map' });
   els.mapHint.hidden = true;
   renderPlace();
+  renderCtx();
 
   if (!state.inSweden) {
     core.reset('idle');
@@ -359,6 +368,8 @@ function renderPlace() {
       t += '. Positionen är osäker, gå gärna ut i det fria och tryck Min plats igen.';
     }
     els.placeLine.innerHTML = `<span>${t}</span>${chipHtml('matt')}`;
+  } else if (state.source === 'lamning') {
+    els.placeLine.textContent = `Vald plats: ${state.placeLabel || 'lämningen'}`;
   } else {
     els.placeLine.textContent = 'Vald plats på kartan';
   }
@@ -417,6 +428,7 @@ async function loadLayer(bp, seq = state.placeSeq) {
 function setYear(bp, { query = true } = {}) {
   bp = Math.max(0, Math.min(MAX_BP, Math.round(bp / 100) * 100));
   state.yearsBP = bp;
+  if (state.focus && state.focus.bp !== bp) clearFocus();
 
   const main = bp <= 1 ? 'Idag' : formatYear(bp);
   const sub = bp <= 1 ? 'modellens nutid' : `± ${TIME_UNCERTAINTY_YEARS} år · ${periodName(bp)}`;
@@ -1017,12 +1029,12 @@ async function showDetail(id, btn) {
     out.dataset.open = '';
     out.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
-    btn.textContent = 'Mer om lämningen';
+    setActLabel(btn, 'Mer om lämningen');
     return;
   }
   out.dataset.open = '1';
   btn.setAttribute('aria-expanded', 'true');
-  btn.textContent = 'Visa mindre';
+  setActLabel(btn, 'Visa mindre');
   out.innerHTML = '<span class="spinner"></span> Hämtar uppgifterna från registret …';
   try {
     const d = await fetchDetail(raaUuid(p));
@@ -1051,17 +1063,63 @@ async function showPhotos(id, btn) {
   out.dataset.open = '1';
   btn.setAttribute('aria-expanded', 'true');
   out.innerHTML = '<span class="spinner"></span> Letar bilder i hällristningsarkivet …';
-  let r = photoCache.get(id);
-  if (!r) {
-    try {
-      r = await fetchImages(p);
-      photoCache.set(id, r);
-    } catch {
-      out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta bilder just nu.</p>`;
-      return;
-    }
+  let r;
+  try {
+    r = await getPhotos(p);
+  } catch {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta bilder just nu.</p>`;
+    return;
   }
   out.innerHTML = photosHtml(p, r);
+}
+
+/** Bilder per lämning, hämtade en gång (samma löfte delas). */
+function getPhotos(p) {
+  if (!photoCache.has(p.id)) {
+    const pr = fetchImages(p);
+    photoCache.set(p.id, pr);
+    pr.catch(() => photoCache.delete(p.id));
+  }
+  return photoCache.get(p.id);
+}
+
+/** Har detaljposten något mer än plats och källa att visa? */
+function detailHasContent(d) {
+  return cleanDescription(d.beskrivning).length > 0 || d.kallor.length > 0 ||
+    ['terrang', 'orientering', 'aktualitet', 'skadestatus', 'undersokning'].some((k) => informative(k, d[k]));
+}
+
+function greyOut(btn, text) {
+  if (!btn || !btn.isConnected) return;
+  btn.disabled = true;
+  setActLabel(btn, text);
+  btn.classList.add('is-empty');
+}
+
+/**
+ * När ett kort fälls ut: kolla om "Bilder" och "Mer om lämningen" har något
+ * att visa, och gråa annars ut knappen. Bara då, så att listan inte frågar
+ * arkiven om varje lämning.
+ */
+function checkCardButtons(li) {
+  if (!li || li.dataset.checked) return;
+  li.dataset.checked = '1';
+  const p = findPlace(li.dataset.id);
+  if (!p) return;
+  const ph = li.querySelector('[data-act="photos"]');
+  if (ph) {
+    getPhotos(p).then((r) => {
+      const n = r.exact.length + r.near.length;
+      if (!n) greyOut(ph, 'Inga bilder');
+      else if (ph.isConnected) setActLabel(ph, `Bilder (${n})`);
+    }).catch(() => {});
+  }
+  const info = li.querySelector('[data-act="info"]');
+  if (info && li.dataset.uuid) {
+    fetchDetail(li.dataset.uuid).then((d) => {
+      if (!detailHasContent(d)) greyOut(info, 'Inga fler uppgifter');
+    }).catch(() => {});
+  }
 }
 
 function photoBtn(ph, i, group) {
@@ -1124,24 +1182,23 @@ function placeHtml(p) {
   const T = TYPES[p.type] || TYPES.ovrig;
   const ref = p.ref && !p.name.includes(p.ref) ? ` <span class="place-ref">${esc(p.ref)}</span>` : '';
   const links = [];
-  if (p.registry && p.registry.url) links.push(`<a href="${p.registry.url}" target="_blank" rel="noopener">Fornsök</a>`);
-  else if (p.registry) links.push(`<span>RAÄ ${esc(p.registry.ref)}</span>`);
-  if (p.osmUrl) links.push(`<a href="${p.osmUrl}" target="_blank" rel="noopener">OpenStreetMap</a>`);
+  if (p.registry && p.registry.url) links.push(actLink(p.registry.url, 'Fornsök'));
+  if (p.osmUrl) links.push(actLink(p.osmUrl, 'OpenStreetMap'));
   const pos = p.errorM != null ? ` <span class="pm" title="Lägesosäkerhet i registret">· ±\u00a0${Math.max(1, p.errorM)}\u00a0m</span>` : '';
   const maybe = p.bedomning === 'Möjlig fornlämning'
     ? `<div class="place-date">${chipHtml('osakert')} <span>Möjlig fornlämning, behöver utredas</span></div>`
     : '';
   const go =
     T.bp != null
-      ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>`
+      ? actBtn('go', p.id, 'i-clock', 'Gå till tiden')
       : '';
-  const shore = `<button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>`;
+  const shore = actBtn('shore', p.id, 'i-shore', 'När var det strand här?');
   const uuid = p.source === 'raa' ? raaUuid(p) : null;
   const info = uuid
-    ? `<button type="button" class="btn btn--small" data-act="info" data-id="${p.id}" aria-expanded="false">Mer om lämningen</button>`
+    ? actBtn('info', p.id, 'i-info', 'Mer om lämningen', ' aria-expanded="false"')
     : '';
   const photos = p.source === 'raa' && mayHaveRockArtImages(p)
-    ? `<button type="button" class="btn btn--small" data-act="photos" data-id="${p.id}">Bilder</button>`
+    ? actBtn('photos', p.id, 'i-image', 'Bilder', ' aria-expanded="false"')
     : '';
   // Hopfälld rad: symbol, namn, avstånd, synlighet. Tryck = resten.
   return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
@@ -1161,7 +1218,7 @@ function placeHtml(p) {
       <div class="place-then" data-shore="${p.id}"></div>
       <div class="place-photos" data-photos="${p.id}"></div>
       <div class="place-info" data-info="${p.id}"></div>
-      <div class="place-links">${info}${go}${shore}${photos}${links.join('')}</div>
+      <div class="place-links">${info}${go}${shore}${photos}${movetoBtn(p)}${links.join('')}</div>
     </div>
   </li>`;
 }
@@ -1177,6 +1234,9 @@ async function onPlacesClick(e) {
     loadPlaces(2500);
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'moveto') {
+    const p = findPlace(b.dataset.id);
+    if (p) moveToPlace(p);
   } else if (act === 'nmap') {
     showNearestOnMap();
   } else if (act === 'toggle') {
@@ -1184,6 +1244,7 @@ async function onPlacesClick(e) {
     const open = !li.classList.contains('open');
     li.classList.toggle('open', open);
     b.setAttribute('aria-expanded', String(open));
+    if (open) checkCardButtons(li);
   } else if (act === 'info') {
     showDetail(b.dataset.id, b);
   } else if (act === 'photos') {
@@ -1196,6 +1257,7 @@ async function onPlacesClick(e) {
     const T = datingOf(p);
     stopPlay();
     setYear(T.bp);
+    setFocus(p, T.bp);
     const out = scopeOf(b).querySelector(`[data-then="${cssId(p.id)}"]`);
     out.innerHTML = '<span class="spinner"></span> Hur var det vid lämningen då?';
     const at = { lat: p.lat, lon: p.lon };
@@ -1367,8 +1429,9 @@ function runeOnlyHtml(p) {
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
       <div class="place-links">
-        ${runeBp(r) != null ? `<button type="button" class="btn btn--small" data-act="go" data-id="${p.id}">Gå till tiden</button>` : ''}
-        <button type="button" class="btn btn--small" data-act="shore" data-id="${p.id}">När låg stranden här?</button>
+        ${runeBp(r) != null ? actBtn('go', p.id, 'i-clock', 'Gå till tiden') : ''}
+        ${actBtn('shore', p.id, 'i-shore', 'När var det strand här?')}
+        ${movetoBtn(p)}
       </div>
     </div>
   </li>`;
@@ -1504,6 +1567,7 @@ function renderNearest(kind) {
   if (rest.length) html += `<p class="nearest-sub">Därefter</p><ol class="place-list">${rest.map(card).join('')}</ol>`;
   html += `<p class="veg-note">Källa: ${srcText}${R.partial ? ' Registret svarade inte för hela området; något kan saknas.' : ''}</p>`;
   els.nearestOut.innerHTML = html;
+  checkCardButtons(els.nearestOut.querySelector('li.place.open'));
   // Synlighet m.m. för lämningar ur registret, som i listan.
   for (const li of els.nearestOut.querySelectorAll('li.place[data-uuid]')) {
     fetchDetail(li.dataset.uuid).then((d) => fillCardDetail(li, d)).catch(() => {});
@@ -1520,4 +1584,93 @@ function showNearestOnMap() {
     map.refreshSize();
     map.showTarget(R.point, R.places[0], { fit: true });
   }, 60);
+}
+
+/* ── Tid och plats från en lämning ───────────────────────────────────── */
+
+function placeTitle(p) {
+  const ref = p.ref && !String(p.name).includes(p.ref) ? ` ${p.ref}` : '';
+  return `${p.name}${ref}`;
+}
+
+function movetoBtn(p) {
+  if (state.point && approxDistanceM(state.point, p) < 15) return '';
+  return actBtn('moveto', p.id, 'i-pin', 'Gör till vald plats');
+}
+
+/** "Gå till tiden": platsen är kvar, men lämningen pekas ut och tiden får ett namn. */
+function setFocus(p, bp) {
+  state.focus = { id: p.id, name: placeTitle(p), bp, place: p };
+  if (map && state.point) map.showTarget(state.point, p);
+  renderCtx();
+}
+
+function clearFocus() {
+  if (!state.focus) return;
+  state.focus = null;
+  if (map) map.clearTarget();
+  renderCtx();
+}
+
+/** Flytta vald plats till lämningen, och kom ihåg var man var. */
+function moveToPlace(p) {
+  if (!state.point) return;
+  if (!state.home) state.home = { point: state.point, source: state.source, accuracy: state.accuracy };
+  setPoint({ lat: p.lat, lon: p.lon }, 'lamning', null, { label: placeTitle(p), keepHome: true });
+  setTab('karta');
+}
+
+function goHome() {
+  const h = state.home;
+  if (!h) return;
+  state.home = null;
+  setPoint(h.point, h.source, h.accuracy);
+}
+
+function renderCtx() {
+  const rows = [];
+  if (state.home && state.source === 'lamning') {
+    const back = state.home.source === 'gps' ? 'Till min plats' : 'Till förra platsen';
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="ctx-k">Plats:</span> ${esc(state.placeLabel || 'lämningen')}</span>
+      <button type="button" class="ctx-btn ctx-btn--main" data-ctx="home"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>${back}</button></div>`);
+  }
+  if (state.focus) {
+    const f = state.focus;
+    rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="ctx-k">Tiden:</span> ${esc(f.name)}${state.source === 'lamning' ? '' : ' <span class="ctx-pm">· platsen är din</span>'}</span>
+      <span class="ctx-acts"><button type="button" class="ctx-btn" data-ctx="show">Visa</button>
+      <button type="button" class="ctx-btn ctx-btn--icon" data-ctx="clear" aria-label="Sluta peka ut lämningen"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>`);
+  }
+  els.ctxbar.innerHTML = rows.join('');
+  els.ctxbar.hidden = !rows.length;
+}
+
+function onCtxClick(e) {
+  const b = e.target.closest('[data-ctx]');
+  if (!b) return;
+  const a = b.dataset.ctx;
+  if (a === 'home') goHome();
+  else if (a === 'clear') clearFocus();
+  else if (a === 'show' && state.focus) {
+    setTab('karta');
+    const f = state.focus;
+    setTimeout(() => { if (map) { map.refreshSize(); map.showTarget(state.point, f.place, { fit: true }); } }, 60);
+  }
+}
+
+/* ── Knappar i lämningskorten ────────────────────────────────────────── */
+
+function actBtn(act, id, icon, label, extra = '') {
+  return `<button type="button" class="act" data-act="${act}" data-id="${id}"${extra}>` +
+    `<svg class="ico" aria-hidden="true"><use href="#${icon}"/></svg><span class="act-label">${label}</span></button>`;
+}
+
+function actLink(url, label) {
+  return `<a class="act act--link" href="${url}" target="_blank" rel="noopener">` +
+    `<svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg><span class="act-label">${label}</span></a>`;
+}
+
+function setActLabel(btn, text) {
+  const l = btn.querySelector('.act-label');
+  if (l) l.textContent = text;
+  else btn.textContent = text;
 }
