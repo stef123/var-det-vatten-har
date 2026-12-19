@@ -27,6 +27,7 @@ import { fetchImages, mayHaveRockArtImages } from './shfa.js';
 import { forestModel, speciesText } from './forest.js';
 import { raaUuid, fetchDetail, visibilityOf, periodsMentioned } from './raaDetail.js';
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
+import { NEAREST, findNearest } from './nearest.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -103,6 +104,8 @@ export function init() {
     coreNote: $('core-note'),
     vegBody: $('veg-body'),
     placesBody: $('places-body'),
+    nearestType: $('nearest-type'),
+    nearestOut: $('nearest-out'),
     placesFilter: $('places-filter'),
   };
 
@@ -175,6 +178,9 @@ export function init() {
     renderPlaces();
   });
   els.placesBody.addEventListener('click', onPlacesClick);
+  els.nearestOut.addEventListener('click', onPlacesClick);
+  for (const k of NEAREST) els.nearestType.add(new Option(k.label, k.key));
+  els.nearestType.addEventListener('change', () => runNearest());
 
   loadPollen().then((p) => {
     state.pollen = p;
@@ -342,6 +348,7 @@ function setPoint(point, source, accuracy) {
   fillCore();
   renderVeg();
   loadPlaces(1000);
+  runNearest();
 }
 
 function renderPlace() {
@@ -1004,7 +1011,7 @@ function detailHtml(d) {
 
 async function showDetail(id, btn) {
   const p = findPlace(id);
-  const out = els.placesBody.querySelector(`[data-info="${cssId(id)}"]`);
+  const out = scopeOf(btn).querySelector(`[data-info="${cssId(id)}"]`);
   if (!p || !out) return;
   if (out.dataset.open === '1') {
     out.dataset.open = '';
@@ -1033,7 +1040,7 @@ const photoCache = new Map();
 
 async function showPhotos(id, btn) {
   const p = findPlace(id);
-  const out = els.placesBody.querySelector(`[data-photos="${cssId(id)}"]`);
+  const out = scopeOf(btn).querySelector(`[data-photos="${cssId(id)}"]`);
   if (!p || !out) return;
   if (out.dataset.open === '1') {
     out.dataset.open = '';
@@ -1170,6 +1177,8 @@ async function onPlacesClick(e) {
     loadPlaces(2500);
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'nmap') {
+    showNearestOnMap();
   } else if (act === 'toggle') {
     const li = b.closest('li.place');
     const open = !li.classList.contains('open');
@@ -1187,7 +1196,7 @@ async function onPlacesClick(e) {
     const T = datingOf(p);
     stopPlay();
     setYear(T.bp);
-    const out = els.placesBody.querySelector(`[data-then="${cssId(p.id)}"]`);
+    const out = scopeOf(b).querySelector(`[data-then="${cssId(p.id)}"]`);
     out.innerHTML = '<span class="spinner"></span> Hur var det vid lämningen då?';
     const at = { lat: p.lat, lon: p.lon };
     // Mitten av typens datering + början och slutet, för ett spann.
@@ -1215,7 +1224,7 @@ async function onPlacesClick(e) {
     const p = findPlace(b.dataset.id);
     if (!p) return;
     const T = TYPES[p.type];
-    const out = els.placesBody.querySelector(`[data-shore="${cssId(p.id)}"]`);
+    const out = scopeOf(b).querySelector(`[data-shore="${cssId(p.id)}"]`);
     b.disabled = true;
     out.innerHTML = '<span class="spinner"></span> Letar efter när stranden passerade platsen … (hämtar ca 1–3 MB)';
     const at = { lat: p.lat, lon: p.lon };
@@ -1233,9 +1242,16 @@ async function onPlacesClick(e) {
   }
 }
 
+/** Kortet knappen sitter i (listan eller "närmaste"), så att svaret hamnar rätt. */
+function scopeOf(btn) {
+  return (btn && btn.closest('li.place')) || els.placesBody;
+}
+
 function findPlace(id) {
   const own = state.places && state.places.places.find((x) => x.id === id);
   if (own) return own;
+  const near = state.nearest && state.nearest.places && state.nearest.places.find((x) => x.id === id);
+  if (near) return near;
   return state.runes && state.runes.extra ? state.runes.extra.find((x) => x.id === id) : null;
 }
 
@@ -1435,4 +1451,73 @@ function shoreDatingHtml(c, T) {
 
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+}
+
+/* ── Var är närmaste …? ──────────────────────────────────────────────── */
+
+async function runNearest() {
+  const key = els.nearestType.value;
+  if (map) map.clearTarget();
+  state.nearest = null;
+  if (!key) { els.nearestOut.innerHTML = ''; return; }
+  if (!state.point) {
+    els.nearestOut.innerHTML = '<p class="answer-empty">Välj en plats först, på kartan eller med Min plats.</p>';
+    return;
+  }
+  const kind = NEAREST.find((k) => k.key === key);
+  const point = state.point;
+  const mine = (state.nearest = { key, point, status: 'loading', places: [] });
+  const where = kind.source === 'srdb' ? 'runtextdatabasen' : 'registret';
+  els.nearestOut.innerHTML = `<p class="answer-empty"><span class="spinner"></span> Letar i ${where} …</p>`;
+  const res = await findNearest(point, key, {
+    onProgress: (m) => {
+      if (state.nearest !== mine) return;
+      els.nearestOut.innerHTML = `<p class="answer-empty"><span class="spinner"></span> Letar i ${where} … (${fmtDist(m)} genomsökt)</p>`;
+    },
+  });
+  if (state.nearest !== mine) return;
+  Object.assign(mine, res);
+  renderNearest(kind);
+}
+
+function renderNearest(kind) {
+  const R = state.nearest;
+  if (R.status === 'error') {
+    els.nearestOut.innerHTML = `<div class="veg-empty">${chipHtml('okant')}<p>Kunde inte söka just nu.</p></div>`;
+    return;
+  }
+  const reach = fmtDist(R.searchedM);
+  const srcText = R.source === 'srdb'
+    ? 'Samnordisk runtextdatabas (Uppsala universitet). Avståndet gäller där inskriften står i dag.'
+    : 'Riksantikvarieämbetets Kulturmiljöregister. Allt är inte hittat eller registrerat.';
+  if (R.status === 'none') {
+    els.nearestOut.innerHTML = `<div class="veg-empty">${chipHtml('okant')}<p>Ingen registrerad ${esc(kind.label)}
+      inom ${reach}.${R.partial ? ' Registret svarade inte för hela området.' : ''}</p></div>
+      <p class="veg-note">Källa: ${srcText}</p>`;
+    return;
+  }
+  const [first, ...rest] = R.places;
+  const card = (p) => (p.source === 'srdb' ? runeOnlyHtml(p) : placeHtml(p)).replace(/pb-/g, 'nb-');
+  let html = `<div class="nearest-head"><p><strong>Närmaste ${esc(kind.label)}:</strong> ${directionWord(first)}</p>
+    <button type="button" class="btn btn--small" data-act="nmap"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg> Visa på kartan</button></div>
+    <ol class="place-list">${card(first).replace('class="place"', 'class="place open"').replace('aria-expanded="false"', 'aria-expanded="true"')}</ol>`;
+  if (rest.length) html += `<p class="nearest-sub">Därefter</p><ol class="place-list">${rest.map(card).join('')}</ol>`;
+  html += `<p class="veg-note">Källa: ${srcText}${R.partial ? ' Registret svarade inte för hela området; något kan saknas.' : ''}</p>`;
+  els.nearestOut.innerHTML = html;
+  // Synlighet m.m. för lämningar ur registret, som i listan.
+  for (const li of els.nearestOut.querySelectorAll('li.place[data-uuid]')) {
+    fetchDetail(li.dataset.uuid).then((d) => fillCardDetail(li, d)).catch(() => {});
+  }
+  if (map) map.showTarget(R.point, first);
+}
+
+function showNearestOnMap() {
+  const R = state.nearest;
+  if (!R || !R.places || !R.places.length) return;
+  setTab('karta');
+  if (!map) return;
+  setTimeout(() => {
+    map.refreshSize();
+    map.showTarget(R.point, R.places[0], { fit: true });
+  }, 60);
 }

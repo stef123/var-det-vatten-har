@@ -175,14 +175,25 @@ function bboxAround(c, r) {
   return [c.lat - dLat, c.lon - dLon, c.lat + dLat, c.lon + dLon].map((v) => v.toFixed(5)).join(',');
 }
 
-function raaUrl(center) {
+function raaUrl(center, cql = null) {
   const q = new URLSearchParams({
     service: 'WMS', version: '1.3.0', request: 'GetFeatureInfo',
     layers: RAA_LAYERS, query_layers: RAA_LAYERS, crs: 'EPSG:4326',
     bbox: bboxAround(center, RAA_QUERY_RADIUS_M), width: '101', height: '101', i: '50', j: '50',
     info_format: 'application/json', feature_count: '300', buffer: '50', propertyName: RAA_PROPS,
   });
+  // Ett filter per lager (GeoServer), åtskilda med semikolon.
+  if (cql) q.set('CQL_FILTER', RAA_LAYERS.split(',').map(() => cql).join(';'));
   return `${RAA_WMS}?${q}`;
+}
+
+/** Hur långt en enda fråga säkert når (m). */
+export const RAA_REACH = RAA_REACH_M;
+
+/** En fråga runt en punkt, valfritt filtrerad på lämningstyp (CQL). Ger GeoJSON-features. */
+export async function fetchRaaFeatures(center, cql = null) {
+  const j = await fetchJson(raaUrl(center, cql));
+  return j.features || [];
 }
 
 /** Frågepunkter: en för ca 1 km, sju (sexhörning) för ca 2 km. */

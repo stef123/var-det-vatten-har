@@ -129,6 +129,35 @@ export class HistoryMap {
     }
   }
 
+  /** Markera en sökt lämning: tydlig symbol + streckad linje från vald plats. */
+  showTarget(from, place, { fit = false } = {}) {
+    const L = this.L;
+    this.clearTarget();
+    if (!place) return;
+    this.targetLayer = L.layerGroup().addTo(this.map);
+    L.polyline([[from.lat, from.lon], [place.lat, place.lon]], {
+      color: '#1f1c18', weight: 2, dashArray: '6 6', interactive: false,
+    }).addTo(this.targetLayer);
+    L.marker([place.lat, place.lon], {
+      icon: L.divIcon({ className: 'map-place map-target', html: glyphSvg(place.type, 26), iconSize: [40, 40], iconAnchor: [20, 20] }),
+      title: place.name,
+      keyboard: false,
+      zIndexOffset: 1000,
+    })
+      .bindTooltip(place.name, { direction: 'top', offset: [0, -18], permanent: true })
+      .addTo(this.targetLayer);
+    if (fit) this.fitTarget(from, place);
+  }
+
+  fitTarget(from, place) {
+    this.map.fitBounds(this.L.latLngBounds([[from.lat, from.lon], [place.lat, place.lon]]), { padding: [48, 48], maxZoom: 16 });
+  }
+
+  clearTarget() {
+    if (this.targetLayer) this.targetLayer.remove();
+    this.targetLayer = null;
+  }
+
   /** Pollenprover (borrkärnor) som små ringar — "uppmätt" belägg. */
   showPollen(sites = []) {
     const L = this.L;

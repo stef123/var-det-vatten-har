@@ -116,6 +116,11 @@
     <!-- Lämningar -->
     <section class="places" data-panel="lamningar" aria-labelledby="places-title">
       <h2 id="places-title" class="panel-title">Fornlämningar i närheten</h2>
+      <div class="nearest">
+        <label class="nearest-label" for="nearest-type">Var är närmaste</label>
+        <select id="nearest-type" class="nearest-select"><option value="">välj sort …</option></select>
+      </div>
+      <div id="nearest-out" class="nearest-out" aria-live="polite"></div>
       <div id="places-filter" class="places-filter" hidden></div>
       <div id="places-body"><p class="answer-empty">Välj en plats först.</p></div>
     </section>
