@@ -1103,3 +1103,29 @@ body[data-tab="karta"] .stage {
 .soil-word { font-size: 1.05rem; margin-bottom: 4px; }
 .soil p { margin: 4px 0; }
 .soil-legend { max-width: 170px; }
+
+/* ── Huvudet: tid + plats som en tydlig, mörk rubrikyta ─────────────── */
+:root { --head-bg: #24302d; --head-ink: #f3f5f3; --head-ink-2: #b4c0bb; --head-rule: rgba(243, 245, 243, 0.16); }
+.statusbar, .ctxbar { background: var(--head-bg); color: var(--head-ink); }
+.statusbar { border-bottom: 1px solid var(--head-rule); }
+.statusbar:hover { background: #2b3935; }
+.statusbar:focus-visible { outline-color: var(--ochre); }
+.statusbar .year-sub { color: var(--head-ink-2); font-size: 0.72rem; opacity: 0.75; font-weight: 400; }
+.status-summary, .status-chev { color: var(--head-ink-2); }
+.status-summary .st-word { color: var(--head-ink); }
+.statusbar .cert-swatch, .ctxbar .cert-swatch { border-color: var(--head-ink-2); }
+.statusbar .cert--troligt .cert-swatch { background: var(--head-ink-2); }
+.statusbar .cert--osakert .cert-swatch { background: repeating-linear-gradient(45deg, var(--head-ink-2) 0 3px, transparent 3px 6px); }
+.statusbar .cert--matt .cert-swatch { background: var(--head-ink); }
+.statusbar .cert { color: var(--head-ink-2); }
+
+.ctxbar { border-bottom: 0; box-shadow: 0 2px 6px rgba(31, 28, 24, 0.25); position: relative; z-index: 2; }
+.ctxbar .ctx-pm { color: var(--head-ink-2); }
+.pl-dot { border-color: var(--head-ink); }
+.pl-dot--live { border-color: var(--head-bg); }
+.ctx-btn { background: transparent; color: var(--head-ink); border-color: var(--head-ink-2); }
+.ctx-btn:hover { border-color: var(--head-ink); }
+.ctx-btn--main { background: var(--head-ink); color: var(--head-bg); border-color: var(--head-ink); }
+.ctx-btn[aria-pressed="true"] { background: #1f6fd1; border-color: #1f6fd1; color: #fff; }
+.ctx-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 2px; }
+@media (min-width: 900px) { .ctxbar { order: -2; } }
