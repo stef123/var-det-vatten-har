@@ -1142,3 +1142,25 @@ body[data-tab="karta"] .stage {
 /* Huvudet är ingen knapp längre (Om platsen har sin egen flik). */
 .statusbar { cursor: default; grid-template-columns: 1fr; grid-template-areas: "year" "sum"; }
 .statusbar:hover { background: var(--head-bg); }
+
+/* ── Kort för en lämning på kartan ──────────────────────────────────── */
+.map-card {
+  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 600;
+  max-width: 420px; margin: 0 auto; padding: 10px 12px 12px;
+  background: var(--surface); color: var(--ink); border: var(--rule); border-radius: var(--r);
+  box-shadow: 0 4px 16px rgba(31, 28, 24, 0.3);
+}
+.map-card[hidden] { display: none; }
+.stage:not([data-mode="map"]) .map-card { display: none; }
+.map-card-head { display: flex; align-items: flex-start; gap: 10px; }
+.map-card-main { flex: 1; min-width: 0; }
+.map-card-name { font-size: 1rem; }
+.map-card-x {
+  flex: none; width: 40px; height: 40px; margin: -6px -6px 0 0; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; color: var(--ink-2); cursor: pointer;
+}
+.map-card .place-date { margin: 6px 0 0; }
+.map-card-go { width: 100%; margin-top: 10px; }
+.map-card-go .act-label { flex: 1; }
+.map-place { cursor: pointer; }
+.stage:has(#map-card:not([hidden])) #locate-btn { display: none; }

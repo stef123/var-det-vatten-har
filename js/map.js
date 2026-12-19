@@ -138,9 +138,10 @@ export class HistoryMap {
       L.marker([p.lat, p.lon], {
         icon: L.divIcon({ className: 'map-place', html: glyphSvg(p.type, 22), iconSize: [32, 32], iconAnchor: [16, 16] }),
         title: p.name,
-        keyboard: false,
+        keyboard: true,
+        bubblingMouseEvents: false,
       })
-        .bindTooltip(p.name, { direction: 'top', offset: [0, -14] })
+        .on('click', () => this.onPlaceClick && this.onPlaceClick(p))
         .addTo(this.placeLayer);
     }
   }

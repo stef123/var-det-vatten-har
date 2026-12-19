@@ -194,6 +194,12 @@ export function init() {
   els.placesBody.addEventListener('click', onPlacesClick);
   els.nearestOut.addEventListener('click', onPlacesClick);
   els.ctxbar.addEventListener('click', onCtxClick);
+  document.getElementById('map-card').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mc]');
+    if (!b) return;
+    if (b.dataset.mc === 'close') { hideMapCard(); if (map) map.clearTarget(); }
+    else if (mapCardId) goToRemain(mapCardId);
+  });
   els.soilToggle.addEventListener('click', () => {
     state.showSoils = !state.showSoils;
     els.soilToggle.setAttribute('aria-pressed', String(state.showSoils));
@@ -238,7 +244,8 @@ function initMap() {
     return;
   }
   try {
-    map = new HistoryMap(els.map, { onPick: (p) => setPoint(p, 'map', null) });
+    map = new HistoryMap(els.map, { onPick: (p) => { hideMapCard(); setPoint(p, 'map', null); } });
+    map.onPlaceClick = (p) => onMapPlaceClick(p);
     map.onViewChange(() => refreshSoilsSoon());
     refreshSoilsSoon();
   } catch (err) {
@@ -268,6 +275,7 @@ function buildEras() {
  * Utsikt och Karta delar scenen; de andra två är läsvyer.
  */
 function setTab(tab, { fromGesture = false } = {}) {
+  if (tab !== 'karta') hideMapCard();
   state.tab = tab;
   document.body.dataset.tab = tab;
   els.tabs.forEach((t) => {
@@ -361,6 +369,7 @@ async function locate({ auto }) {
 function setPoint(point, source, accuracy, { label = null, keepHome = false } = {}) {
   stopPlay();
   if (!keepHome) state.home = null;
+  hideMapCard();
   if (source !== 'gps' && state.follow) stopFollow();
   state.placeLabel = source === 'lamning' || source === 'shared' ? label : null;
   state.placeRemainId = null;
@@ -1976,10 +1985,57 @@ function openPendingRemain() {
     renderCtx();
   }
   if (map) map.showTarget(state.point, p);
-  const li = els.placesBody.querySelector(`li.place[data-id="${cssId(p.id)}"]`);
-  if (li && !li.classList.contains('open')) {
+  openRemainCard(p.id);
+}
+
+/** Fäll ut lämningens kort i listan och visa det (om fliken är öppen). */
+function openRemainCard(id) {
+  const li = els.placesBody.querySelector(`li.place[data-id="${cssId(id)}"]`);
+  if (!li) return false;
+  if (!li.classList.contains('open')) {
     const head = li.querySelector('[data-act="toggle"]');
     if (head) head.click();
   }
-  if (li && state.tab === 'lamningar') li.scrollIntoView({ block: 'start' });
+  if (state.tab === 'lamningar') li.scrollIntoView({ block: 'start' });
+  return true;
 }
+
+/* ── Lämning på kartan: första trycket visar vad det är, andra tar dig vidare ── */
+
+let mapCardId = null;
+
+function onMapPlaceClick(p) {
+  if (mapCardId === p.id) { goToRemain(p.id); return; }
+  mapCardId = p.id;
+  const el = document.getElementById('map-card');
+  const T = datingOf(p);
+  const date = p.rune
+    ? runeDateHtml(p.rune)
+    : T && !(T.level === 'okant' && T.span === 'ålder okänd') ? `${chipHtml(T.level)} <span>${esc(T.span)}</span>` : '';
+  const ref = p.ref && !String(p.name).includes(p.ref) ? ` <span class="place-ref">${esc(p.ref)}</span>` : '';
+  el.innerHTML = `<div class="map-card-head">
+      <span class="place-glyph">${glyphSvg(p.type, 26)}</span>
+      <div class="map-card-main">
+        <strong class="map-card-name">${esc(p.name)}</strong>${ref}
+        <div class="place-meta">${p.typeLabel && p.typeLabel !== p.name ? `${esc(p.typeLabel)} · ` : ''}${directionWord(p)}</div>
+      </div>
+      <button type="button" class="ctx-btn--icon map-card-x" data-mc="close" aria-label="Stäng"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    ${date ? `<div class="place-date">${date}</div>` : ''}
+    <button type="button" class="act map-card-go" data-mc="go"><svg class="ico" aria-hidden="true"><use href="#i-stone"/></svg><span class="act-label">Mer om lämningen</span><svg class="ico" aria-hidden="true"><use href="#i-right"/></svg></button>`;
+  el.hidden = false;
+  if (map) map.showTarget(state.point, p);
+}
+
+function hideMapCard() {
+  mapCardId = null;
+  const el = document.getElementById('map-card');
+  if (el) { el.hidden = true; el.innerHTML = ''; }
+}
+
+function goToRemain(id) {
+  hideMapCard();
+  setTab('lamningar');
+  if (!openRemainCard(id)) flashPlace('Lämningen finns inte i listan just nu.');
+}
+

@@ -97,6 +97,7 @@
         </defs>
       </svg>
       <div id="map" class="map"></div>
+      <div id="map-card" class="map-card" hidden aria-live="polite"></div>
       <div class="map-tools">
         <button id="soil-toggle" type="button" class="map-toggle" aria-pressed="true" aria-controls="soil-legend">
           <span class="sw sw--sjo" aria-hidden="true"></span>Forna sjöar
@@ -276,11 +277,11 @@
     <button type="button" role="tab" id="tab-karta" data-tab="karta" aria-selected="true">
       <svg class="ico" aria-hidden="true"><use href="#i-map"/></svg><span>Karta</span>
     </button>
-    <button type="button" role="tab" id="tab-utsikt" data-tab="utsikt" aria-selected="false">
-      <svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg><span>Utsikt</span>
-    </button>
     <button type="button" role="tab" id="tab-lamningar" data-tab="lamningar" aria-selected="false">
       <svg class="ico" aria-hidden="true"><use href="#i-stone"/></svg><span>Lämningar</span>
+    </button>
+    <button type="button" role="tab" id="tab-utsikt" data-tab="utsikt" aria-selected="false">
+      <svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg><span>Utsikt</span>
     </button>
     <button type="button" role="tab" id="tab-om" data-tab="om" aria-selected="false">
       <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>Om platsen</span>
