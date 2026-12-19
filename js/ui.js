@@ -30,7 +30,7 @@ import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './run
 import { NEAREST, findNearest } from './nearest.js';
 import { buildShareLink, readShareLink } from './share.js';
 import { snapshotMap } from './snapshot.js';
-import { fetchFieldNotes } from './fieldnotes.js';
+import { fetchFieldNotes, fetchArchiveImages } from './fieldnotes.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -1184,10 +1184,12 @@ function checkCardButtons(li) {
   }
   const nb = li.querySelector('[data-act="notes"]');
   if (nb && li.dataset.uuid) {
-    fetchFieldNotes(li.dataset.uuid).then((ns) => {
-      if (!ns.length) greyOut(nb, 'Inga fältanteckningar');
-      else setActLabel(nb, `Fältanteckningar (${ns.length})`);
-    }).catch(() => {});
+    Promise.all([fetchFieldNotes(li.dataset.uuid), fetchArchiveImages(li.dataset.uuid).catch(() => ({ open: [], closed: [], noImage: [] }))])
+      .then(([ns, im]) => {
+        const n = ns.length + im.open.length + im.closed.length + im.noImage.length;
+        if (!n) greyOut(nb, 'Inget i arkivet');
+        else setActLabel(nb, `Ur arkivet (${n})`);
+      }).catch(() => {});
   }
   const info = li.querySelector('[data-act="info"]');
   if (info && li.dataset.uuid) {
@@ -1298,7 +1300,7 @@ function placeHtml(p) {
   const photos = p.source === 'raa' && mayHaveRockArtImages(p)
     ? actBtn('photos', p.id, 'i-image', 'Bilder', ' aria-expanded="false"')
     : '';
-  const notes = uuid ? actBtn('notes', p.id, 'i-notes', 'Fältanteckningar', ' aria-expanded="false"') : '';
+  const notes = uuid ? actBtn('notes', p.id, 'i-notes', 'Ur arkivet', ' aria-expanded="false"') : '';
   // Hopfälld rad: symbol, namn, avstånd, synlighet. Tryck = resten.
   return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
     <button type="button" class="place-head" data-act="toggle" aria-expanded="false" aria-controls="pb-${domId(p.id)}">
@@ -2331,25 +2333,52 @@ async function showNotes(id, btn) {
   out.dataset.open = '1';
   btn.setAttribute('aria-expanded', 'true');
   out.innerHTML = '<span class="spinner"></span> Letar i Riksantikvarieämbetets arkiv …';
-  let notes;
+  let notes, imgs;
   try {
-    notes = await fetchFieldNotes(uuid);
+    [notes, imgs] = await Promise.all([fetchFieldNotes(uuid), fetchArchiveImages(uuid).catch(() => ({ open: [], closed: [], noImage: [] }))]);
   } catch {
-    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta fältanteckningar just nu.</p>`;
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta från arkivet just nu.</p>`;
     return;
   }
   if (out.dataset.open !== '1') return;
-  if (!notes.length) {
-    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Arkivet har inga inskannade fältanteckningar för den här lämningen.</p>`;
+  if (!notes.length && !imgs.open.length && !imgs.closed.length && !imgs.noImage.length) {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Arkivet har inga inskannade anteckningar, foton eller ritningar för den här lämningen.</p>`;
     return;
   }
-  const btns = notes.map((n, i) => `<button type="button" class="photo photo--doc" data-act="photo" data-group="d" data-i="${i}"
-      data-large="${esc(n.full)}" data-cap="${esc(n.label)}" data-lic="${esc(n.license)}" data-org="Riksantikvarieämbetet" data-page="${esc(n.link)}">
-      <img src="${esc(n.thumb)}" alt="${esc(n.label)}" loading="lazy" decoding="async">
-      <span class="photo-type">${n.kind === 'inventeringsbok' ? `Uppslag${n.page ? ` ${n.page}` : ''}` : esc(n.kind === 'bild' ? 'Bild' : 'Dokument')}</span>
-    </button>`).join('');
-  out.innerHTML = `<div class="photos-head">${chipHtml('matt')} <span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
-    <div class="photo-strip">${btns}</div>
-    <p class="fine">Handskrivna uppslag ur inventeringsböckerna, inskannade av Riksantikvarieämbetet (CC0). Ett uppslag kan gälla flera lämningar.
-    Året står ofta på uppslaget. Tryck för att förstora.</p>`;
+  let html = '';
+  if (notes.length) {
+    const btns = notes.map((n, i) => `<button type="button" class="photo photo--doc" data-act="photo" data-group="d" data-i="${i}"
+        data-large="${esc(n.full)}" data-cap="${esc(n.label)}" data-lic="${esc(n.license)}" data-org="Riksantikvarieämbetet" data-page="${esc(n.link)}">
+        <img src="${esc(n.thumb)}" alt="${esc(n.label)}" loading="lazy" decoding="async">
+        <span class="photo-type">${n.kind === 'inventeringsbok' ? `Uppslag${n.page ? ` ${n.page}` : ''}` : 'Dokument'}</span>
+      </button>`).join('');
+    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
+      <div class="photo-strip">${btns}</div>
+      <p class="fine">Handskrivna uppslag ur inventeringsböckerna (CC0). Ett uppslag kan gälla flera lämningar; året står ofta på uppslaget.</p>`;
+  }
+  if (imgs.open.length) {
+    const btns = imgs.open.map((m, i) => {
+      const cap = [m.type, m.label, m.byline, m.year].filter(Boolean).join(', ');
+      const tag = m.year ? `${m.year} · ${m.type}` : m.type;
+      return `<button type="button" class="photo${/ritning|karta|teckning/i.test(m.type) ? ' photo--doc' : ''}" data-act="photo" data-group="a" data-i="${i}"
+        data-large="${esc(m.full)}" data-cap="${esc(cap)}" data-lic="${esc(m.license.label)}" data-org="Riksantikvarieämbetet" data-page="${esc(m.link)}">
+        <img src="${esc(m.thumb)}" alt="${esc(cap)}" loading="lazy" decoding="async">
+        <span class="photo-type">${esc(tag)}</span>
+      </button>`;
+    }).join('');
+    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Foton och ritningar</strong> i arkivet</span></div>
+      <div class="photo-strip">${btns}</div>`;
+  }
+  if (imgs.closed.length) {
+    const first = imgs.closed[0];
+    html += `<p class="fine">${imgs.open.length ? 'Ytterligare ' : ''}${imgs.closed.length} ${imgs.closed.length === 1 ? 'bild' : 'bilder'} har begränsad licens
+      (till exempel upphovsrättsskyddade) och visas inte här. <a href="${esc(first.link)}" target="_blank" rel="noopener">Se i Fornsök</a>.</p>`;
+  }
+  if (imgs.noImage.length) {
+    const list = imgs.noImage.map((m) => `${esc(m.type.toLowerCase())}${m.year ? ` ${m.year}` : ''}`).join(', ');
+    html += `<p class="fine">Arkivet listar även ${imgs.noImage.length} ${imgs.noImage.length === 1 ? 'post' : 'poster'} utan inskannad bild (${list}).
+      <a href="${esc(imgs.noImage[0].link)}" target="_blank" rel="noopener">Se i Fornsök</a>.</p>`;
+  }
+  html += '<p class="fine">Källa: Riksantikvarieämbetets arkiv via K-samsök. Tryck på en bild för att förstora.</p>';
+  out.innerHTML = html;
 }
