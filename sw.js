@@ -9,7 +9,7 @@
  * sparas i en separat datacache (se DATA_RULES nedan).
  */
 
-const CACHE_NAME = 'vatten-har-v31';
+const CACHE_NAME = 'vatten-har-v32';
 const APP_SHELL = [
   './',
   './index.html',
@@ -26,7 +26,7 @@ const APP_SHELL = [
   './js/certainty.js',
   './js/vegetation.js',
   './js/heritage.js',
-  './js/shoredating.js', './js/pollen.js', './js/shfa.js', './js/forest.js', './js/raaDetail.js', './js/runes.js', './js/nearest.js', './js/diorama.js', './data/pollen-se.json',
+  './js/shoredating.js', './js/pollen.js', './js/shfa.js', './js/forest.js', './js/raaDetail.js', './js/runes.js', './js/nearest.js', './js/soils.js', './js/diorama.js', './data/pollen-se.json',
   './fonts/FiraSans-Regular.woff',
   './fonts/FiraSans-Medium.woff',
   './fonts/FiraSans-SemiBold.woff',
@@ -58,7 +58,7 @@ self.addEventListener('install', (event) => {
  */
 const DATA_CACHE = 'vatten-har-data-v1';
 const DATA_RULES = [
-  { test: (u) => u.hostname === 'api.sgu.se', strategy: 'cache-first', max: 120 },
+  { test: (u) => u.hostname === 'api.sgu.se', strategy: 'cache-first', max: 240 },
   { test: (u) => u.hostname === 's3.amazonaws.com' && u.pathname.startsWith('/elevation-tiles-prod/'), strategy: 'cache-first', max: 200 },
   { test: (u) => u.hostname === 'pub.raa.se', strategy: 'stale-while-revalidate', max: 80 },
   { test: (u) => u.hostname === 'kulturarvsdata.se', strategy: 'stale-while-revalidate', max: 300 },

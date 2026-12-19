@@ -86,6 +86,10 @@
     <section id="stage" class="stage" data-mode="map" data-panel="utsikt karta" aria-label="Platsen">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
         <defs>
+          <pattern id="hatch-sed" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <rect width="8" height="8" fill="#2b7a78" fill-opacity="0.10"/>
+            <rect width="3" height="8" fill="#2b7a78" fill-opacity="0.55"/>
+          </pattern>
           <pattern id="hatch-lake" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width="9" height="9" fill="#2e6c9e" fill-opacity="0.12"/>
             <rect width="4" height="9" fill="#2e6c9e" fill-opacity="0.55"/>
@@ -93,6 +97,16 @@
         </defs>
       </svg>
       <div id="map" class="map"></div>
+      <div class="map-tools">
+        <button id="soil-toggle" type="button" class="map-toggle" aria-pressed="true" aria-controls="soil-legend">
+          <span class="sw sw--sjo" aria-hidden="true"></span>Forna sjöar
+        </button>
+        <div id="soil-legend" class="soil-legend">
+          <p><span class="sw sw--sjo" aria-hidden="true"></span>Troligen sjö<span class="vh"> (sjösediment)</span></p>
+          <p><span class="sw sw--karr" aria-hidden="true"></span>Kanske sjö<span class="vh"> (kärr, tidvis vatten)</span></p>
+          <p class="soil-hint" id="soil-hint">Var, inte när.</p>
+        </div>
+      </div>
       <div id="diorama" class="diorama" hidden>
         <canvas aria-label="3D-modell av terrängen runt platsen med den forna vattennivån. Dra för att vrida."></canvas>
         <details class="diorama-info">
@@ -151,6 +165,12 @@
     <h3 class="om-sub">Vattnet</h3>
     <section id="answer" class="answer" aria-live="polite" aria-atomic="true">
       <p class="answer-empty">Välj en plats, så visar vi hur det såg ut där.</p>
+    </section>
+
+    <!-- Marken: spår av forna sjöar -->
+    <section class="soil" aria-labelledby="soil-title">
+      <h3 id="soil-title" class="om-sub">Marken</h3>
+      <div id="soil-at"><p class="answer-empty">Välj en plats.</p></div>
     </section>
 
     <!-- Skog och träd -->
@@ -213,6 +233,9 @@
       <h3>Hav, sjöar och inlandsis</h3>
       <p>Sveriges geologiska undersökning (SGU), <a href="https://resource.sgu.se/dokument/produkter/oppnadata/strandforskjutningsmodell-oppnadata-beskrivning.pdf" target="_blank" rel="noopener">Strandförskjutningsmodell (öppna data)</a>. CC BY 4.0. Hämtas direkt från SGU:s API.</p>
       <p class="ref">Påsse, T. &amp; Daniels, J. (2015). <i>Past shore-level and sea-level displacements</i>. SGU Rapporter och meddelanden 137. Sveriges geologiska undersökning.</p>
+
+      <h3>Forna sjöar (jordarter)</h3>
+      <p>Sveriges geologiska undersökning (SGU), <a href="https://resource.sgu.se/dokument/produkter/jordarter-25-100000-beskrivning.pdf" target="_blank" rel="noopener">Jordarter 1:25 000–1:100 000</a>. CC0. Hämtas direkt från SGU:s API. Gyttja, gyttjelera och bleke visas som troliga forna sjöar; kärrtorv, torv och mark som tidvis står under vatten som osäkra. Kartan visar var sedimenten finns, inte när sjön fanns.</p>
 
       <h3>Skog, öppen mark och trädslag</h3>
       <p>LandClim II, pollenbaserad rekonstruktion av vegetationen med REVEALS-modellen. CC BY 4.0. Förbakad i appen.</p>

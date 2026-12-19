@@ -28,6 +28,7 @@ import { forestModel, speciesText } from './forest.js';
 import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription, informative } from './raaDetail.js';
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 import { NEAREST, findNearest } from './nearest.js';
+import { fetchLakeSoils, soilAt, SOIL_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
 const STEP_YEARS = 500;
@@ -42,6 +43,7 @@ const state = {
   focus: null, // {id, name, bp, place}: tiden kommer från en lämning
   gps: null, // {point, accuracy, t}: senast kända riktiga position
   follow: false, // platsen följer GPS:en
+  showSoils: true, // forna sjöar ur jordartskartan på kartan
   accuracy: null,
   inSweden: false,
   sweref: null,
@@ -93,6 +95,9 @@ export function init() {
     camAway: $('cam-away'),
     camAwayText: $('cam-away-text'),
     placesTitle: $('places-title'),
+    soilToggle: $('soil-toggle'),
+    soilHint: $('soil-hint'),
+    soilAt: $('soil-at'),
     camStartBtn: $('cam-start-btn'),
     camCaption: $('cam-caption'),
     camVeg: $('cam-veg'),
@@ -189,6 +194,11 @@ export function init() {
   els.placesBody.addEventListener('click', onPlacesClick);
   els.nearestOut.addEventListener('click', onPlacesClick);
   els.ctxbar.addEventListener('click', onCtxClick);
+  els.soilToggle.addEventListener('click', () => {
+    state.showSoils = !state.showSoils;
+    els.soilToggle.setAttribute('aria-pressed', String(state.showSoils));
+    refreshSoils();
+  });
   els.camAway.addEventListener('click', (e) => {
     const b = e.target.closest('[data-away]');
     if (!b) return;
@@ -222,6 +232,8 @@ function initMap() {
   }
   try {
     map = new HistoryMap(els.map, { onPick: (p) => setPoint(p, 'map', null) });
+    map.onViewChange(() => refreshSoilsSoon());
+    refreshSoilsSoon();
   } catch (err) {
     console.error('[karta]', err);
     map = null;
@@ -358,6 +370,7 @@ function setPoint(point, source, accuracy, { label = null, keepHome = false } = 
   renderPlace();
   renderCtx();
   updateCamAway();
+  renderSoilAt();
   if (els.placesTitle) els.placesTitle.textContent = source === 'gps' ? 'Fornlämningar nära dig' : 'Fornlämningar nära vald plats';
 
   if (!state.inSweden) {
@@ -1793,4 +1806,69 @@ function setActLabel(btn, text) {
   const l = btn.querySelector('.act-label');
   if (l) l.textContent = text;
   else btn.textContent = text;
+}
+
+/* ── Forna sjöar ur jordartskartan ───────────────────────────────────── */
+
+const SOIL_MIN_ZOOM = 12; // grövre zoom = för stora rutor att hämta
+let soilTimer = null;
+let soilSeq = 0;
+
+function refreshSoilsSoon() {
+  clearTimeout(soilTimer);
+  soilTimer = setTimeout(refreshSoils, 350);
+}
+
+async function refreshSoils() {
+  if (!map) return;
+  const seq = ++soilSeq;
+  const legend = document.getElementById('soil-legend');
+  if (legend) legend.hidden = !state.showSoils;
+  if (!state.showSoils) { map.showSoils([]); return; }
+  const v = map.view();
+  if (!v.box || v.zoom < SOIL_MIN_ZOOM) {
+    map.showSoils([]);
+    els.soilHint.textContent = 'Zooma in.';
+    return;
+  }
+  els.soilHint.textContent = 'Hämtar …';
+  try {
+    const fs = await fetchLakeSoils(v.box);
+    if (seq !== soilSeq) return;
+    map.showSoils(fs);
+    els.soilHint.textContent = fs.length
+      ? 'Var, inte när.'
+      : 'Inga spår här.';
+  } catch {
+    if (seq !== soilSeq) return;
+    els.soilHint.textContent = 'Svarar inte nu.';
+  }
+}
+
+async function renderSoilAt() {
+  const point = state.point;
+  if (!point) return;
+  if (!state.inSweden) { els.soilAt.innerHTML = ''; return; }
+  els.soilAt.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Läser jordartskartan …</p>';
+  let s;
+  try {
+    s = await soilAt(point);
+  } catch {
+    if (state.point !== point) return;
+    els.soilAt.innerHTML = `<div>${chipHtml('okant')}</div><p>Jordartskartan svarar inte just nu.</p>`;
+    return;
+  }
+  if (state.point !== point) return;
+  if (!s) {
+    els.soilAt.innerHTML = `<div>${chipHtml('okant')}</div><p>Jordartskartan täcker inte platsen i detalj.</p>`;
+    return;
+  }
+  const info = s.kind ? SOIL_INFO[s.kind] : null;
+  els.soilAt.innerHTML = info
+    ? `<div class="soil-word"><strong>${esc(s.name)}</strong></div>
+       <div class="place-date">${chipHtml(info.level)} <span>${esc(info.label)}</span></div>
+       <p>${esc(info.text)}</p>`
+    : `<div class="soil-word"><strong>${esc(s.name)}</strong></div>
+       <p class="pm">Jordarten säger inget om forna sjöar här. Grönblå ytor på kartan visar var det finns sjösediment i närheten.</p>`;
+  els.soilAt.insertAdjacentHTML('beforeend', '<p class="fine">Källa: SGU, Jordarter 1:25 000–1:100 000 (CC0).</p>');
 }

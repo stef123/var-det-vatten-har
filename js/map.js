@@ -23,6 +23,13 @@ const STYLE = {
   lake: { stroke: false, weight: 0, fillColor: 'url(#hatch-lake)', fillOpacity: 1 },
   ice: { stroke: false, weight: 0, fillColor: '#f4f6f7', fillOpacity: 0.8 },
 };
+// Forna sjöar ur jordartskartan: annan färg (grönblå) än modellens vatten.
+// Sjösediment = troligt (fyllt), kärr/tidvis under vatten = osäkert (randigt).
+const SOIL_STYLE = {
+  sjo: { stroke: false, weight: 0, fillColor: '#2b7a78', fillOpacity: 0.42 },
+  karr: { stroke: false, weight: 0, fillColor: 'url(#hatch-sed)', fillOpacity: 1 },
+  blot: { stroke: false, weight: 0, fillColor: 'url(#hatch-sed)', fillOpacity: 1 },
+};
 const ZONE = { color: '#b5451b', opacity: 0.5, fill: false, lineCap: 'butt', dashArray: '5 5' };
 
 export class HistoryMap {
@@ -53,9 +60,18 @@ export class HistoryMap {
         'Forntida vatten: <a href="https://www.sgu.se">SGU</a>',
     }).addTo(this.map);
 
+    // SVG så att randmönstret (url(#…)) fungerar; ritas under tidens vatten.
+    const svg = L.svg ? L.svg({ padding: 0.3 }) : undefined;
+    this.soilLayer = L.geoJSON(null, {
+      style: (f) => SOIL_STYLE[f.properties.kind] || SOIL_STYLE.karr,
+      interactive: false,
+      renderer: svg,
+    }).addTo(this.map);
+
     this.dataLayer = L.geoJSON(null, {
       style: (f) => { const k = kindOf(f); return k === 'is' ? STYLE.ice : k === 'sjö' ? STYLE.lake : STYLE.water; },
       interactive: false,
+      renderer: L.svg ? L.svg({ padding: 0.3 }) : undefined, // randiga sjöar kräver SVG
     }).addTo(this.map);
     // Osäker strandzon: kanten ritad lika bred som zonen (±band meter), randig.
     this.zoneLayer = L.geoJSON(null, {
@@ -127,6 +143,26 @@ export class HistoryMap {
         .bindTooltip(p.name, { direction: 'top', offset: [0, -14] })
         .addTo(this.placeLayer);
     }
+  }
+
+  /** Spår av forna sjöar (jordartskartan). */
+  showSoils(features = []) {
+    this.soilLayer.clearLayers();
+    if (features.length) this.soilLayer.addData({ type: 'FeatureCollection', features });
+  }
+
+  /** Kartvyns ruta [väst, syd, öst, nord] och zoomnivå. */
+  view() {
+    const b = this.map.getBounds ? this.map.getBounds() : null;
+    return {
+      zoom: this.map.getZoom(),
+      box: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
+    };
+  }
+
+  /** Anropa fn när kartan flyttats eller zoomats klart. */
+  onViewChange(fn) {
+    this.map.on('moveend', () => fn());
   }
 
   /** Din riktiga position (GPS): blå prick, skild från vald plats. */
