@@ -62,10 +62,26 @@ export class HistoryMap {
 
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 18,
+      crossOrigin: 'anonymous', // så att kartbilden kan sparas (canvas blir inte "smutsig")
       attribution:
         '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · ' +
         'Forntida vatten: <a href="https://www.sgu.se">SGU</a>',
     }).addTo(this.map);
+
+    // Skalstock (meter/km) uppe till vänster under zoomknapparna.
+    if (L.control && L.control.scale) L.control.scale({ imperial: false, maxWidth: 120, position: 'topleft' }).addTo(this.map);
+
+    // Egna lager-plan: "past" = tidens vatten/is (kan klippas vid jämförelse),
+    // "shores" = gamla stränder ovanpå.
+    const pane = (name, z) => {
+      if (!this.map.createPane) return undefined;
+      const el = this.map.createPane(name);
+      el.style.zIndex = String(z);
+      return name;
+    };
+    this.pastPane = pane('past', 405);
+    this.shorePane = pane('shores', 420);
+    const svgIn = (p) => (L.svg ? L.svg({ padding: 0.3, pane: p }) : undefined);
 
     // SVG så att randmönstret (url(#…)) fungerar; ritas under tidens vatten.
     const svg = L.svg ? L.svg({ padding: 0.3 }) : undefined;
@@ -81,9 +97,12 @@ export class HistoryMap {
     this.dataLayer = L.geoJSON(null, {
       style: (f) => { const k = kindOf(f); return k === 'is' ? STYLE.ice : k === 'sjö' ? STYLE.lake : STYLE.water; },
       interactive: false,
-      renderer: L.svg ? L.svg({ padding: 0.3 }) : undefined, // randiga sjöar kräver SVG
+      pane: this.pastPane,
+      renderer: svgIn(this.pastPane), // randiga sjöar kräver SVG
     }).addTo(this.map);
     this.shoreLayer = L.geoJSON(null, {
+      pane: this.shorePane,
+      renderer: svgIn(this.shorePane),
       style: (f) => SHORE_STYLE[f.properties.kind] || SHORE_STYLE.strandvall,
       bubblingMouseEvents: false,
       onEachFeature: (f, layer) => {
@@ -94,7 +113,12 @@ export class HistoryMap {
     this.zoneLayer = L.geoJSON(null, {
       style: () => ({ ...ZONE, weight: this.zoneWeight() }),
       interactive: false,
+      pane: this.pastPane,
+      renderer: svgIn(this.pastPane),
     }).addTo(this.map);
+    this.compareOn = false;
+    this.compareX = 0;
+    this.map.on('move zoom resize', () => this.updateClip());
     this.bandM = 0;
     this.map.on('zoomend', () => this.zoneLayer.setStyle({ ...ZONE, weight: this.zoneWeight() }));
 
@@ -149,7 +173,22 @@ export class HistoryMap {
   /** Fornlämningar som små symboler (positionen är uppmätt). */
   showPlaces(places = []) {
     const L = this.L;
-    if (!this.placeLayer) this.placeLayer = L.layerGroup().addTo(this.map);
+    if (!this.placeLayer) {
+      // Täta lämningar (t.ex. hundratals hällristningar i Tanum) slås ihop till en siffra.
+      this.placeLayer = L.markerClusterGroup
+        ? L.markerClusterGroup({
+          maxClusterRadius: 44,
+          disableClusteringAtZoom: 17,
+          showCoverageOnHover: false,
+          spiderfyOnMaxZoom: true,
+          iconCreateFunction: (c) => {
+            const n = c.getChildCount();
+            const s = n < 10 ? 34 : n < 100 ? 40 : 46;
+            return L.divIcon({ className: 'map-cluster', html: `<span>${n}</span>`, iconSize: [s, s] });
+          },
+        }).addTo(this.map)
+        : L.layerGroup().addTo(this.map);
+    }
     this.placeLayer.clearLayers();
     for (const p of places) {
       L.marker([p.lat, p.lon], {
@@ -173,6 +212,29 @@ export class HistoryMap {
   showShores(features = []) {
     this.shoreLayer.clearLayers();
     if (features.length) this.shoreLayer.addData({ type: 'FeatureCollection', features });
+  }
+
+  /* ── Jämför: tidens vatten till vänster om reglaget, dagens karta till höger ── */
+
+  setCompare(on, x = null) {
+    this.compareOn = on;
+    if (x != null) this.compareX = x;
+    this.updateClip();
+  }
+
+  setCompareX(x) {
+    this.compareX = x;
+    this.updateClip();
+  }
+
+  updateClip() {
+    const pane = this.map.getPane && this.map.getPane('past');
+    if (!pane) return;
+    if (!this.compareOn) { pane.style.clip = ''; return; }
+    const nw = this.map.containerPointToLayerPoint([0, 0]);
+    const se = this.map.containerPointToLayerPoint(this.map.getSize());
+    const x = this.map.containerPointToLayerPoint([this.compareX, 0]).x;
+    pane.style.clip = `rect(${nw.y}px, ${x}px, ${se.y}px, ${nw.x}px)`;
   }
 
   /** Kartvyns ruta [väst, syd, öst, nord] och zoomnivå. */

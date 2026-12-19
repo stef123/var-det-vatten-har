@@ -29,6 +29,7 @@ import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription,
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 import { NEAREST, findNearest } from './nearest.js';
 import { buildShareLink, readShareLink } from './share.js';
+import { snapshotMap } from './snapshot.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -210,6 +211,8 @@ export function init() {
     state.showSoils = els.soilToggle.checked;
     refreshSoils();
   });
+  document.getElementById('compare-toggle').addEventListener('change', (e) => setCompare(e.currentTarget.checked));
+  document.getElementById('snapshot-btn').addEventListener('click', (e) => saveMapImage(e.currentTarget));
   const layersBtn = document.getElementById('layers-btn');
   const layersPanel = document.getElementById('layers-panel');
   layersBtn.addEventListener('click', () => {
@@ -495,6 +498,7 @@ function setYear(bp, { query = true } = {}) {
   const main = bp <= 1 ? 'Idag' : formatYear(bp);
   const sub = bp <= 1 ? 'modellens nutid' : `± ${TIME_UNCERTAINTY_YEARS} år · ${periodName(bp)}`;
   els.yearLabel.textContent = main;
+  updateCompareLabel();
   els.yearSub.textContent = sub;
   core.setSelected(bp, bp <= 1 ? 'Idag' : main.replace('ca ', ''), bp <= 1 ? 'Idag' : `${main}, ${periodName(bp)}`);
 
@@ -2168,4 +2172,116 @@ function shoreTraceHtml(c, kind) {
     <p class="pm">Någon gång ${span}. Stämmer det är ${kind === 'hk' ? 'linjen' : 'vallen'} ett spår av just den stranden;
     i södra Sverige kan stranden ha passerat flera gånger.</p>
     <button type="button" class="btn btn--small" data-jump="${c.bp}">Visa den tiden</button>`;
+}
+
+/* ── Jämför med idag (reglage över kartan) ───────────────────────────── */
+
+let compareEl = null;
+let compareFrac = 0.5;
+
+function ensureCompareEl() {
+  if (compareEl || !map) return compareEl;
+  const host = map.map.getContainer();
+  compareEl = document.createElement('div');
+  compareEl.className = 'compare';
+  compareEl.hidden = true;
+  compareEl.innerHTML = `<div class="compare-line"></div>
+    <button type="button" class="compare-handle" role="slider" aria-label="Flytta gränsen mellan vald tid och idag"
+      aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span aria-hidden="true">‹ ›</span></button>
+    <span class="compare-lbl compare-lbl--l"></span><span class="compare-lbl compare-lbl--r">Idag</span>`;
+  host.appendChild(compareEl);
+  if (window.L && L.DomEvent) {
+    L.DomEvent.disableClickPropagation(compareEl);
+    L.DomEvent.disableScrollPropagation(compareEl);
+  }
+  const handle = compareEl.querySelector('.compare-handle');
+  const move = (clientX) => {
+    const r = host.getBoundingClientRect();
+    setCompareFrac((clientX - r.left) / r.width);
+  };
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    const onMove = (ev) => move(ev.clientX);
+    const onUp = () => { handle.removeEventListener('pointermove', onMove); handle.removeEventListener('pointerup', onUp); };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+  });
+  handle.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.2 : 0.05;
+    if (e.key === 'ArrowLeft') { setCompareFrac(compareFrac - step); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setCompareFrac(compareFrac + step); e.preventDefault(); }
+  });
+  map.map.on('resize', () => setCompareFrac(compareFrac));
+  return compareEl;
+}
+
+function setCompareFrac(f) {
+  compareFrac = Math.max(0, Math.min(1, f));
+  if (!compareEl || !map) return;
+  const w = map.map.getContainer().clientWidth;
+  const x = Math.round(compareFrac * w);
+  compareEl.style.setProperty('--x', `${x}px`);
+  compareEl.querySelector('.compare-handle').setAttribute('aria-valuenow', String(Math.round(compareFrac * 100)));
+  map.setCompareX(x);
+}
+
+function setCompare(on) {
+  if (!map) return;
+  const el = ensureCompareEl();
+  el.hidden = !on;
+  map.setCompare(on);
+  if (on) {
+    updateCompareLabel();
+    setCompareFrac(compareFrac);
+  }
+}
+
+function updateCompareLabel() {
+  if (!compareEl) return;
+  compareEl.querySelector('.compare-lbl--l').textContent = state.yearsBP <= 1 ? 'Idag (modellen)' : formatYear(state.yearsBP);
+}
+
+/* ── Spara kartbild ──────────────────────────────────────────────────── */
+
+async function saveMapImage(btn) {
+  if (!map) return;
+  const label = btn.querySelector('.act-label');
+  const was = label.textContent;
+  btn.disabled = true;
+  label.textContent = 'Skapar bild …';
+  try {
+    const when = state.yearsBP <= 1 ? 'idag' : formatYear(state.yearsBP);
+    const where = !state.point ? '' : isLive() ? 'Här'
+      : state.placeLabel || (state.source === 'shared' ? 'Delad plats' : 'Vald plats');
+    const comparing = compareEl && !compareEl.hidden;
+    const host = map.map.getContainer();
+    const blob = await snapshotMap(host, {
+      title: 'Var det vatten här?',
+      subtitle: [where, comparing ? `${when} jämfört med idag` : when].filter(Boolean).join(' · '),
+      credit: '© OpenStreetMap-bidragsgivare · Forntida vatten och jordarter: SGU · Fornlämningar: RAÄ · stef123.github.io/var-det-vatten-har',
+      clipX: comparing ? Math.round(compareFrac * host.clientWidth) : null,
+      leftLabel: comparing ? (state.yearsBP <= 1 ? 'Idag (modellen)' : formatYear(state.yearsBP)) : null,
+      rightLabel: comparing ? 'Idag' : null,
+    });
+    const name = `var-det-vatten-har-${state.yearsBP <= 1 ? 'idag' : `${Math.round(state.yearsBP)}-bp`}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Var det vatten här?' }).catch(() => {});
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+  } catch (e) {
+    flashPlace('Kunde inte skapa kartbilden just nu.');
+  } finally {
+    btn.disabled = false;
+    label.textContent = was;
+  }
 }

@@ -1196,3 +1196,29 @@ body[data-tab="karta"] .stage {
 .map-toggle .ico { width: 18px; height: 18px; }
 .layer-legend { flex-direction: column; align-items: flex-start; gap: 2px; }
 .layer-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ── Jämför med idag ─────────────────────────────────────────────────── */
+.compare { position: absolute; inset: 0; z-index: 650; pointer-events: none; --x: 50%; }
+.compare[hidden] { display: none; }
+.compare-line { position: absolute; top: 0; bottom: 0; left: var(--x); width: 3px; margin-left: -1.5px; background: var(--surface); box-shadow: 0 0 0 1px rgba(31, 28, 24, 0.35); }
+.compare-handle {
+  position: absolute; top: 50%; left: var(--x); width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  border-radius: 50%; border: 2px solid var(--surface); background: var(--head-bg, #24302d); color: var(--surface);
+  font: 700 1rem var(--ui); pointer-events: auto; cursor: ew-resize; touch-action: none;
+  box-shadow: 0 2px 8px rgba(31, 28, 24, 0.45);
+}
+.compare-handle:focus-visible { outline: 3px solid var(--ochre); outline-offset: 2px; }
+.compare-lbl {
+  position: absolute; top: 10px; padding: 4px 8px; border-radius: 5px;
+  background: rgba(36, 48, 45, 0.88); color: var(--surface); font: 600 0.8rem var(--ui); white-space: nowrap;
+}
+.compare-lbl--l { right: calc(100% - var(--x) + 8px); }
+.compare-lbl--r { left: calc(var(--x) + 8px); }
+.layers-rule { border: 0; border-top: 1px solid var(--clay-pale); margin: 8px 0 2px; }
+.layers-act { width: 100%; margin-top: 8px; }
+
+/* Grupperade lämningar */
+.map-cluster { display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: var(--ink); color: var(--surface); border: 3px solid var(--surface);
+  box-shadow: 0 1px 6px rgba(31, 28, 24, 0.45); font: 600 0.85rem var(--ui); }
+.leaflet-control-scale-line { border-color: var(--ink); color: var(--ink); background: rgba(243, 245, 243, 0.85); font: 500 0.72rem var(--ui); }

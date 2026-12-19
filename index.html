@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Gruppering av täta lämningar; saknas den (offline) visas symbolerna ograpperade. -->
+  <script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/proj4@2.9.2/dist/proj4.min.js"></script>
 </head>
 <body data-tab="karta">
@@ -117,6 +119,10 @@
           <p class="layer-legend"><span><span class="sw sw--vall" aria-hidden="true"></span>strandvall</span><span><span class="sw sw--hk" aria-hidden="true"></span>högsta kustlinjen</span></p>
           <p class="soil-hint" id="shore-hint">Tryck på en linje.</p>
           <p class="soil-hint">Ur SGU:s jordartskarta.</p>
+          <hr class="layers-rule" />
+          <label class="layer-row"><input type="checkbox" id="compare-toggle"> Jämför med idag</label>
+          <p class="soil-hint">Dra reglaget: vald tid till vänster, dagens karta till höger.</p>
+          <button type="button" id="snapshot-btn" class="act layers-act"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg><span class="act-label">Spara kartbild</span></button>
         </div>
       </div>
       <div id="diorama" class="diorama" hidden>
