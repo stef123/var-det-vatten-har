@@ -1129,3 +1129,12 @@ body[data-tab="karta"] .stage {
 .ctx-btn[aria-pressed="true"] { background: #1f6fd1; border-color: #1f6fd1; color: #fff; }
 .ctx-btn:focus-visible { outline: 2px solid var(--ochre); outline-offset: 2px; }
 @media (min-width: 900px) { .ctxbar { order: -2; } }
+
+/* ── Samma häll genom åren ──────────────────────────────────────────── */
+.doc-sum { margin: 0 0 6px; font-size: 0.875rem; }
+.photo-strip--time .photo-type { font-variant-numeric: tabular-nums; }
+.doc-why { margin: 4px 0 8px; font-size: 0.875rem; }
+.doc-why summary { cursor: pointer; font-weight: 600; min-height: 36px; display: flex; align-items: center; }
+.doc-why dl { margin: 6px 0 0; }
+.doc-why dt { font-weight: 600; margin-top: 6px; }
+.doc-why dd { margin: 2px 0 0; color: var(--ink-2); }

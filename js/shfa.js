@@ -56,6 +56,8 @@ export function parseItem(it) {
   const c = coord && String(coord.content || coord).split(',').map(Number);
   const desc = String(it['pres:description'] || '');
   const year = (desc.match(/Årtal:\s*(\d{4})/) || [])[1] || null;
+  const institution = ((desc.match(/Institution:\s*([^,]+)/) || [])[1] || '').trim() || null;
+  const collection = ((desc.match(/Samling:\s*(.+)$/) || [])[1] || '').trim() || null;
   const html = asArray(it['pres:representations'] && it['pres:representations']['pres:representation'])
     .find((r) => r.format === 'HTML');
   return {
@@ -65,6 +67,9 @@ export function parseItem(it) {
     label: it['pres:itemLabel'] || '',
     byline: img['pres:byline'] && img['pres:byline'] !== '-' ? img['pres:byline'] : null,
     year,
+    method: methodOf(it['pres:type']),
+    institution,
+    collection,
     license: lic.label,
     src: small,
     large: iiifSized(hi, 1400),
@@ -103,7 +108,7 @@ export async function fetchImages(place, { radiusM } = {}) {
     .map((v) => v.toFixed(5)).join(' ');
   const q = new URLSearchParams({
     method: 'search',
-    hitsPerPage: '60',
+    hitsPerPage: '250',
     recordSchema: 'presentation',
     query: `serviceOrganization=shfa AND boundingBox=/WGS84 "${box}"`,
   });
@@ -113,4 +118,80 @@ export async function fetchImages(place, { radiusM } = {}) {
   const recs = asArray(j.result && j.result.records && (j.result.records.record || j.result.records));
   const items = recs.map((x) => parseItem(x['pres:item'] || (x.record && x.record['pres:item']) || {}));
   return { ...sortImages(items, place, r), total: (j.result && j.result.totalHits) || 0, radiusM: r };
+}
+
+/* ── Dokumentationshistorik: samma häll, olika år och metoder ───────── */
+
+/**
+ * Hur bilden kom till. Metoden avgör hur mycket tolkning som redan finns
+ * i bilden — därför kan samma häll se olika ut genom åren.
+ */
+export const METHODS = {
+  ritning: {
+    label: 'Ritning',
+    text: 'Ritad för hand eller tryckt som grafik – de äldsta från 1800-talet. Bilden visar det tecknaren såg och tolkade.',
+  },
+  foto: {
+    label: 'Foto',
+    text: 'Ett fotografi. Ofta är figurerna uppmålade med färg först – och målningen är en tolkning av vad som är ristat.',
+  },
+  frottage: {
+    label: 'Frottage',
+    text: 'Papper läggs över hällen och gnids med vax eller färg. Hela ytan kommer med, även sprickor och slitage; tolkningen görs efteråt.',
+  },
+  kalkering: {
+    label: 'Kalkering',
+    text: 'Man ritar av det man ser på en plastfilm direkt på hällen. Tydlig, men tolkande: det som inte ritas av finns inte i bilden.',
+  },
+  '3d': {
+    label: '3D',
+    text: 'Hällens yta mäts in (fotogrammetri eller laser) och visas med släpljus i datorn. Minst tolkning – kan visa figurer som ingen sett förut.',
+  },
+  nattfoto: {
+    label: 'Nattfoto',
+    text: 'Foto i mörker med en lampa snett från sidan (släpljus), så att fördjupningarna syns. Visar mer än dagsljus, men ljusets vinkel styr vad som framträder.',
+  },
+  avgjutning: {
+    label: 'Avgjutning',
+    text: 'En avgjutning av hällens yta i gips eller plast – en kopia av formen, inte av någons tolkning.',
+  },
+  annan: { label: 'Övrigt', text: 'Dokument och annan dokumentation.' },
+};
+
+/** Metod ur arkivets bildtyp. Exporteras för test. */
+export function methodOf(type = '') {
+  const t = String(type).toLowerCase();
+  if (/3d|laser|sfm|fotogram|\brti\b/.test(t)) return '3d';
+  if (/nattfoto/.test(t)) return 'nattfoto';
+  if (/frottage|gnidning/.test(t)) return 'frottage';
+  if (/kalker/.test(t)) return 'kalkering';
+  if (/ritning|teckning|skiss|akvarell|grafik/.test(t)) return 'ritning';
+  if (/avgjutning/.test(t)) return 'avgjutning';
+  if (/foto|diabild|arbetsbild|negativ|miljöbild/.test(t)) return 'foto';
+  return 'annan';
+}
+
+/**
+ * Sammanfatta hur en häll dokumenterats genom åren (testbar utan nät).
+ * @returns {null | {count, from, to, methods:[{key,label,n,first}], timeline:[...]}}
+ */
+export function documentationHistory(images) {
+  const dated = images.filter((x) => x.year);
+  const years = [...new Set(dated.map((x) => x.year))];
+  if (years.length < 2) return null;
+  const timeline = [...dated].sort((a, b) => a.year - b.year || (a.method > b.method ? 1 : -1));
+  const by = new Map();
+  for (const x of timeline) {
+    const m = by.get(x.method) || { key: x.method, label: METHODS[x.method].label, n: 0, first: x.year };
+    m.n++;
+    by.set(x.method, m);
+  }
+  return {
+    count: dated.length,
+    from: Number(timeline[0].year),
+    to: Number(timeline[timeline.length - 1].year),
+    methods: [...by.values()].sort((a, b) => a.first - b.first),
+    timeline,
+    undated: images.length - dated.length,
+  };
 }

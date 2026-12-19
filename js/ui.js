@@ -23,7 +23,7 @@ import { fetchNearby, TYPES, glyphSvg } from './heritage.js';
 import { findShoreCrossing, compareWithType } from './shoredating.js';
 import { loadPollen, nearestSites, siteKind } from './pollen.js';
 import { Diorama } from './diorama.js';
-import { fetchImages, mayHaveRockArtImages } from './shfa.js';
+import { fetchImages, mayHaveRockArtImages, documentationHistory, METHODS } from './shfa.js';
 import { forestModel, speciesText } from './forest.js';
 import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription, informative } from './raaDetail.js';
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
@@ -1152,14 +1152,34 @@ function checkCardButtons(li) {
   }
 }
 
-function photoBtn(ph, i, group) {
-  const who = [ph.byline, ph.year].filter(Boolean).join(' ');
+function photoBtn(ph, i, group, { dated = false } = {}) {
+  const who = [ph.byline, ph.year, ph.institution].filter(Boolean).join(', ');
   const alt = `${ph.type}: ${ph.label}${who ? `, ${who}` : ''}`;
+  const tag = dated && ph.year ? `${ph.year} · ${ph.type}` : ph.type;
   return `<button type="button" class="photo" data-act="photo" data-group="${group}" data-i="${i}"
       data-large="${esc(ph.large || ph.src)}" data-cap="${esc(alt)}" data-lic="${esc(ph.license)}" data-page="${esc(ph.page || '')}">
     <img src="${esc(ph.src)}" alt="${esc(alt)}" loading="lazy" decoding="async">
-    <span class="photo-type">${esc(ph.type)}</span>
+    <span class="photo-type">${esc(tag)}</span>
   </button>`;
+}
+
+/** Samma häll genom åren: när, hur och varför bilderna skiljer sig. */
+function historyHtml(p, hist) {
+  const MAX = 24;
+  const meth = hist.methods.map((m) => `${m.key === '3d' ? '3D' : m.label.toLowerCase()} (${m.n})`).join(', ');
+  const span = hist.from === hist.to ? `${hist.from}` : `${hist.from}–${hist.to}`;
+  const shown = hist.timeline.slice(0, MAX);
+  const more = hist.timeline.length > MAX ? ` Visar de ${MAX} äldsta av ${hist.timeline.length}.` : '';
+  const explain = hist.methods
+    .map((m) => `<dt>${esc(m.label)} <span class="pm">· första ${m.first}</span></dt><dd>${esc(METHODS[m.key].text)}</dd>`)
+    .join('');
+  return `<div class="photos-head">${chipHtml('matt')} <span><strong>Samma häll genom åren</strong> (${esc(p.id)})</span></div>
+    <p class="doc-sum">Dokumenterad ${hist.count} gånger ${span}: ${esc(meth)}.</p>
+    <div class="photo-strip photo-strip--time">${shown.map((ph, i) => photoBtn(ph, i, 'h', { dated: true })).join('')}</div>
+    <details class="doc-why"><summary>Varför ser bilderna olika ut?</summary>
+      <p>Varje metod bär sin egen tolkning. Det man målade upp, ritade av eller såg i släpljus har ändrats med tiden – och med det vad man menar att hällen visar.</p>
+      <dl>${explain}</dl></details>
+    ${more ? `<p class="fine">${more.trim()}</p>` : ''}`;
 }
 
 function photosHtml(p, r) {
@@ -1168,12 +1188,15 @@ function photosHtml(p, r) {
     return `<div>${chipHtml('okant')}</div><p>Arkivet har inga öppna bilder från just den här platsen.</p>`;
   }
   let html = '';
-  if (r.exact.length) {
+  const hist = r.exact.length ? documentationHistory(r.exact) : null;
+  if (hist) {
+    html += historyHtml(p, hist);
+  } else if (r.exact.length) {
     html += `<div class="photos-head">${chipHtml('matt')} <span>Från samma lämning (${esc(p.id)})</span></div>
       <div class="photo-strip">${r.exact.slice(0, MAX).map((ph, i) => photoBtn(ph, i, 'e')).join('')}</div>`;
   }
   if (r.near.length) {
-    const n = Math.max(0, MAX - r.exact.length);
+    const n = hist ? 8 : Math.max(0, MAX - r.exact.length);
     if (n) {
       html += `<div class="photos-head">${chipHtml('osakert')} <span>I närheten, kanske en annan häll</span></div>
         <div class="photo-strip">${r.near.slice(0, n).map((ph, i) => photoBtn(ph, i, 'n')).join('')}</div>`;
