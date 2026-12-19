@@ -1240,3 +1240,5 @@ body[data-tab="karta"] .stage {
 .photo--doc { width: 150px; height: 130px; background: #f6f1e4; }
 .photo--doc img { object-fit: contain; }
 .photo-dialog img { touch-action: pinch-zoom; }
+.place-source { margin: 10px 0 0; font-size: 0.78rem; color: var(--ink-2); }
+.place-source a { color: inherit; }

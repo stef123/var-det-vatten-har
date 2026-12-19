@@ -1282,8 +1282,11 @@ function placeHtml(p) {
   const T = TYPES[p.type] || TYPES.ovrig;
   const ref = p.ref && !p.name.includes(p.ref) ? ` <span class="place-ref">${esc(p.ref)}</span>` : '';
   const links = [];
-  if (p.registry && p.registry.url) links.push(actLink(p.registry.url, 'Fornsök'));
   if (p.osmUrl) links.push(actLink(p.osmUrl, 'OpenStreetMap'));
+  // Källhänvisning i stället för en knapp: appen visar redan registrets uppgifter.
+  const source = p.registry && p.registry.url
+    ? `<p class="place-source">Källa: Kulturmiljöregistret, ${esc(p.registry.ref || p.id)} · <a href="${esc(p.registry.url)}" target="_blank" rel="noopener">officiell post i Fornsök</a></p>`
+    : '';
   const pos = p.errorM != null ? ` <span class="pm" title="Lägesosäkerhet i registret">· ±\u00a0${Math.max(1, p.errorM)}\u00a0m</span>` : '';
   const maybe = p.bedomning === 'Möjlig fornlämning'
     ? `<div class="place-date">${chipHtml('osakert')} <span>Möjlig fornlämning, behöver utredas</span></div>`
@@ -1321,6 +1324,7 @@ function placeHtml(p) {
       <div class="place-photos" data-notes="${p.id}"></div>
       <div class="place-info" data-info="${p.id}"></div>
       <div class="place-links">${info}${go}${shore}${photos}${notes}${movetoBtn(p)}${links.join('')}</div>
+      ${source}
     </div>
   </li>`;
 }
