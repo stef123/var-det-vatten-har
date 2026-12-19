@@ -88,6 +88,7 @@ export class Core {
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== undefined && e.button !== 0) return;
       this.dragging = true;
+      el.classList.add('is-dragging');
       el.setPointerCapture(e.pointerId);
       this.onInput(this._bpFromEvent(e));
       e.preventDefault();
@@ -99,11 +100,13 @@ export class Core {
     const end = (e) => {
       if (!this.dragging) return;
       this.dragging = false;
+      el.classList.remove('is-dragging');
       this.onChange(this._bpFromEvent(e));
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', () => {
       this.dragging = false;
+      el.classList.remove('is-dragging');
       this.onChange(this.selected);
     });
   }

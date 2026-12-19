@@ -67,9 +67,12 @@ export function init() {
   const $ = (id) => document.getElementById(id);
   els = {
     stage: $('stage'),
-    tabCamera: $('tab-camera'),
-    tabMap: $('tab-map'),
-    tab3d: $('tab-3d'),
+    tabs: [...document.querySelectorAll('.tabbar [role="tab"]')],
+    viewCamera: $('view-camera'),
+    view3d: $('view-3d'),
+    statusbar: $('statusbar'),
+    statusSummary: $('status-summary'),
+    main: document.querySelector('main'),
     diorama: $('diorama'),
     dioramaNote: $('diorama-note'),
     map: $('map'),
@@ -119,9 +122,18 @@ export function init() {
   buildEras();
   initMap();
 
-  els.tabCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
-  els.tabMap.addEventListener('click', () => setMode('map'));
-  els.tab3d.addEventListener('click', () => setMode('3d'));
+  els.tabs.forEach((t) => t.addEventListener('click', () => setTab(t.dataset.tab, { fromGesture: true })));
+  els.tabs.forEach((t, i) => t.addEventListener('keydown', (e) => {
+    // Pilarna flyttar mellan flikarna (vanligt flikmönster).
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const n = els.tabs.length;
+    const next = els.tabs[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n];
+    next.focus();
+    setTab(next.dataset.tab, { fromGesture: true });
+  }));
+  els.viewCamera.addEventListener('click', () => setMode('camera', { fromGesture: true }));
+  els.view3d.addEventListener('click', () => setMode('3d'));
+  els.statusbar.addEventListener('click', () => setTab('om'));
   const srcDlg = document.getElementById('sources-dialog');
   document.getElementById('sources-open').addEventListener('click', () => {
     if (srcDlg.showModal) srcDlg.showModal();
@@ -207,12 +219,30 @@ function buildEras() {
 
 // ── Lägen: kamera / karta ──────────────────────────────────────────────
 
+/**
+ * Flikarna: Utsikt (kamera/3D), Karta, Lämningar, Om platsen.
+ * Utsikt och Karta delar scenen; de andra två är läsvyer.
+ */
+function setTab(tab, { fromGesture = false } = {}) {
+  state.tab = tab;
+  document.body.dataset.tab = tab;
+  els.tabs.forEach((t) => {
+    const on = t.dataset.tab === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+  });
+  if (els.main) els.main.scrollTop = 0;
+  if (tab === 'utsikt') setMode(state.view || 'camera', { fromGesture });
+  else if (tab === 'karta') setMode('map');
+  else stopCamera();
+}
+
 function setMode(mode, { fromGesture = false } = {}) {
   state.mode = mode;
+  if (mode === 'camera' || mode === '3d') state.view = mode;
   els.stage.dataset.mode = mode;
-  els.tabCamera.setAttribute('aria-selected', String(mode === 'camera'));
-  els.tabMap.setAttribute('aria-selected', String(mode === 'map'));
-  els.tab3d.setAttribute('aria-selected', String(mode === '3d'));
+  els.viewCamera.setAttribute('aria-pressed', String(mode === 'camera'));
+  els.view3d.setAttribute('aria-pressed', String(mode === '3d'));
   els.camera.hidden = mode !== 'camera';
   els.diorama.hidden = mode !== '3d';
   if (mode === '3d') {
@@ -266,7 +296,7 @@ async function locate({ auto }) {
     const pos = await getPosition();
     setPoint({ lat: pos.latitude, lon: pos.longitude }, 'gps', pos.accuracy);
     // På plats ⇒ kameran är det naturliga läget.
-    if (auto) setMode('camera');
+    if (auto) setTab('utsikt');
   } catch (err) {
     if (state.point) {
       if (!auto) flashPlace(err.message);
@@ -300,6 +330,7 @@ function setPoint(point, source, accuracy) {
     els.answer.innerHTML = `<div class="answer-main"><div class="sample" data-status="no_data"></div>
       <div><div class="answer-word">Utanför</div><div class="answer-meta">${chipHtml('okant')}</div></div></div>
       <p class="answer-text">Modellen täcker bara Sverige. Välj en plats i Sverige.</p>`;
+    setStatus('Utanför Sverige', 'okant', 'Modellen täcker bara Sverige.');
     renderVeg();
     return;
   }
@@ -407,7 +438,10 @@ async function refreshResult() {
   if (!state.point || !state.inSweden) return;
   const seq = ++querySeq;
   els.answer.classList.add('is-loading');
-  if (!state.result) els.answer.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Hämtar …</p>';
+  if (!state.result) {
+    els.answer.innerHTML = '<p class="answer-empty"><span class="spinner"></span> Hämtar …</p>';
+    els.statusSummary.innerHTML = '<span class="spinner"></span> Hämtar …';
+  }
   let r;
   try {
     r = await fetchResult(state.yearsBP);
@@ -507,8 +541,17 @@ function renderAnswer(r) {
     html += howDoWeKnow(r, bp, level, distanceLine(r));
   }
   els.answer.innerHTML = html;
+  setStatus(word, level, st === 'error' ? 'Försök igen under Om platsen.' : distanceLine(r));
   const retry = document.getElementById('retry');
   if (retry) retry.addEventListener('click', refreshResult);
+}
+
+/** Kort svar i statusraden (syns på alla flikar). */
+function setStatus(word, level, line) {
+  if (!els.statusSummary) return;
+  els.statusSummary.innerHTML = `<span class="st-word">${esc(word)}</span>${chipHtml(level)}${
+    line ? `<span class="st-line">${line}</span>` : ''
+  }`;
 }
 
 function distanceLine(r) {
@@ -1081,12 +1124,18 @@ function placeHtml(p) {
   const photos = p.source === 'raa' && mayHaveRockArtImages(p)
     ? `<button type="button" class="btn btn--small" data-act="photos" data-id="${p.id}">Bilder</button>`
     : '';
+  // Hopfälld rad: symbol, namn, avstånd, synlighet. Tryck = resten.
   return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
-    <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
-    <div class="place-main">
-      <div class="place-name">${esc(p.name)}${ref}</div>
-      <div class="place-meta">${p.name === p.typeLabel ? '' : `${esc(p.typeLabel)} · `}${directionWord(p)}${pos}</div>
-      <div class="place-vis" hidden></div>
+    <button type="button" class="place-head" data-act="toggle" aria-expanded="false" aria-controls="pb-${domId(p.id)}">
+      <span class="place-glyph">${glyphSvg(p.type, 30)}</span>
+      <span class="place-main">
+        <span class="place-name">${esc(p.name)}${ref}</span>
+        <span class="place-meta">${p.name === p.typeLabel ? '' : `${esc(p.typeLabel)} · `}${directionWord(p)}${pos}</span>
+        <span class="place-vis" hidden></span>
+      </span>
+      <svg class="ico place-chev" aria-hidden="true"><use href="#i-down"/></svg>
+    </button>
+    <div class="place-body" id="pb-${domId(p.id)}">
       <div class="place-date">${chipHtml(T.level)} <span>${T.span}</span></div>${maybe}
       <div class="place-hint"></div>
       <div class="place-then" data-then="${p.id}"></div>
@@ -1109,6 +1158,11 @@ async function onPlacesClick(e) {
     loadPlaces(2500);
   } else if (act === 'retry') {
     loadPlaces(state.places ? state.places.radiusM : 1000);
+  } else if (act === 'toggle') {
+    const li = b.closest('li.place');
+    const open = !li.classList.contains('open');
+    li.classList.toggle('open', open);
+    b.setAttribute('aria-expanded', String(open));
   } else if (act === 'info') {
     showDetail(b.dataset.id, b);
   } else if (act === 'photos') {
@@ -1172,6 +1226,11 @@ function findPlace(id) {
 
 function cssId(id) {
   return CSS.escape(id);
+}
+
+/** Säkert id-attribut (L1941:12:1 → L1941-12-1). */
+function domId(id) {
+  return String(id).replace(/[^A-Za-z0-9_-]/g, '-');
 }
 
 /** Kort beskrivning av läget vid en plats i ett SGU-svar. */

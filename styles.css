@@ -408,25 +408,6 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .veg-sub { font: 600 1rem var(--ui); margin: 18px 0 0; }
 .cam-start .btn--primary { background: var(--surface); color: var(--ink); border-color: var(--surface); }
 
-/* Större skärmar: scenen till vänster, kärnan och svaret till höger. */
-@media (min-width: 900px) {
-  .topbar, main { max-width: 1180px; }
-  main {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    grid-template-areas: "stage answer" "stage core" "place core" "veg places" "foot foot";
-    grid-template-rows: auto 1fr auto auto auto;
-    align-items: start;
-    column-gap: 20px;
-  }
-  .stage { grid-area: stage; height: 62vh; max-height: 680px; }
-  .place-line { grid-area: place; margin-top: 0; }
-  .answer { grid-area: answer; }
-  .corepanel { grid-area: core; }
-  .veg { grid-area: veg; }
-  .places { grid-area: places; }
-  .foot { grid-area: foot; }
-}
 
 /* Endast för skärmläsare. */
 .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -629,10 +610,7 @@ details[open] > summary .chev { transform: rotate(180deg); }
   .core-controls .btn--grow { padding: 0 8px; font-size: 0.95rem; gap: 6px; }
 }
 /* Ge plats åt kärnans årsetikett när markören står överst (Idag). */
-.brand { padding-left: 52px; }
-@media (max-width: 899px) {
-  .modes { width: auto; flex: 1 1 100%; margin-left: 52px; }
-}
+
 
 /* Resultat för en lämning: "Gå till tiden" och strandlinjedatering. */
 .place-then {
@@ -776,3 +754,162 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .detail-src { margin: 0 0 8px; font-size: .9rem; }
 .detail-src summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .detail-src p { margin: 6px 0; color: var(--ink-2); }
+
+/* ══ Flikar: Utsikt · Karta · Lämningar · Om platsen ═════════════════════
+ * Tidsväljaren (railen) står kvar till vänster på alla flikar.
+ * Innehållet är en kolumn med fast höjd: topp, statusrad, vy, flikrad.
+ */
+.content {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-width: 0;
+}
+.topbar { flex: none; width: 100%; max-width: none; padding: calc(8px + env(safe-area-inset-top)) 14px 4px; }
+.brand { font-size: 1.05rem; padding-left: 0; }
+
+main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 24px;
+  gap: 12px;
+}
+main > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; }
+
+[data-panel] { display: none; }
+body[data-tab="utsikt"] [data-panel~="utsikt"],
+body[data-tab="karta"] [data-panel~="karta"],
+body[data-tab="lamningar"] [data-panel~="lamningar"],
+body[data-tab="om"] [data-panel~="om"] { display: block; }
+body[data-tab="utsikt"] .viewswitch { display: flex; }
+
+/* Utsikt och Karta: scenen fyller hela ytan, ingen scroll. */
+body[data-tab="utsikt"] main,
+body[data-tab="karta"] main { overflow: hidden; padding-bottom: 10px; }
+body[data-tab="utsikt"] .stage,
+body[data-tab="karta"] .stage {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  max-width: none;
+}
+
+/* Kamera / 3D: en liten tvådelad växel ovanför scenen. */
+.viewswitch {
+  flex: none;
+  gap: 0;
+  border: var(--rule);
+  border-radius: var(--r);
+  overflow: hidden;
+  max-width: 260px;
+  margin: 0;
+}
+.viewswitch button {
+  flex: 1;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 14px; border: 0;
+  background: var(--surface); color: var(--ink); font: 600 0.95rem var(--ui); cursor: pointer;
+}
+.viewswitch button + button { border-left: var(--rule); }
+.viewswitch button[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+
+/* Statusraden: tid + kort svar. Hela raden är en knapp till Om platsen. */
+.statusbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "year chev" "sum chev";
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 14px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--clay-pale);
+  background: var(--ground);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.statusbar:focus-visible { outline: 3px solid var(--rust); outline-offset: -3px; }
+.statusbar .year { grid-area: year; margin: 0; font: 600 1.15rem/1.2 var(--display, var(--ui)); }
+.statusbar .year-sub { font: 400 0.9rem var(--ui); color: var(--ink-2); }
+.status-summary {
+  grid-area: sum;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  font-size: 0.95rem; color: var(--ink-2); min-width: 0;
+}
+.status-summary .st-word { font-weight: 600; color: var(--ink); }
+.status-summary .pm { display: none; }
+.status-chev { grid-area: chev; color: var(--ink-2); }
+
+/* Flikraden: längst ner på mobil. */
+.tabbar {
+  flex: none;
+  display: flex;
+  border-top: 1px solid var(--clay-pale);
+  background: var(--surface);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar [role="tab"] {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 58px; padding: 6px 2px;
+  border: 0; background: none; color: var(--ink-2);
+  font: 600 0.78rem var(--ui); cursor: pointer;
+}
+.tabbar [role="tab"] .ico { width: 24px; height: 24px; }
+.tabbar [role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 3px 0 var(--ink); }
+.tabbar [role="tab"]:focus-visible { outline: 3px solid var(--rust); outline-offset: -3px; }
+
+/* Rubriker i läsflikarna. */
+.panel-title { font-size: 1.45rem; margin: 4px 0 8px; }
+.om-sub { font: 600 1.08rem var(--ui); margin: 22px 0 8px; }
+.panel-om > .place-line { margin: 0 0 4px; }
+.panel-om .corepanel, .panel-om .veg, .panel-om .answer { margin-bottom: 4px; }
+
+/* Markörens årsetikett behövs bara medan man drar: årtalet står i statusraden. */
+.core-marker-label { display: none; }
+.core-wrap.is-dragging .core-marker-label,
+.core-wrap:focus-visible .core-marker-label { display: block; }
+.core-wrap.is-dragging .core-marker-label:empty { display: none; }
+
+/* Lämningar: hopfällda rader, tryck för att fälla ut. */
+.place { display: block; }
+.place-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer;
+  min-height: 56px;
+}
+.place-head:focus-visible { outline: 3px solid var(--rust); outline-offset: 2px; }
+.place-head .place-main { display: flex; flex-direction: column; gap: 2px; }
+.place-head .place-name, .place-head .place-meta { display: block; }
+.place-chev { color: var(--ink-2); transition: transform .15s ease; }
+.place.open .place-chev { transform: rotate(180deg); }
+.place-body { display: none; padding: 0 0 12px 54px; }
+.place.open .place-body { display: block; }
+.place-head .place-vis[hidden] { display: none; }
+
+/* Stor skärm: flikraden överst, under statusraden. */
+@media (min-width: 900px) {
+  .tabbar { order: -1; border-top: 0; border-bottom: 1px solid var(--clay-pale); justify-content: center; gap: 4px; padding-bottom: 0; }
+  .tabbar [role="tab"] { flex: 0 1 150px; flex-direction: row; gap: 8px; font-size: 0.95rem; min-height: 50px; }
+  .tabbar [role="tab"][aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--ink); }
+  .topbar { order: -3; }
+  .statusbar { order: -2; padding-left: 20px; }
+  .statusbar .year { font-size: 1.3rem; }
+  main { padding: 16px 20px 32px; }
+  body[data-tab="utsikt"] .stage, body[data-tab="karta"] .stage { max-width: 1180px; }
+}
+.statusbar .year { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.statusbar .year-sub { display: inline; margin: 0; }
