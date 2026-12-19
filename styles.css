@@ -1242,3 +1242,6 @@ body[data-tab="karta"] .stage {
 .photo-dialog img { touch-action: pinch-zoom; }
 .place-source { margin: 10px 0 0; font-size: 0.78rem; color: var(--ink-2); }
 .place-source a { color: inherit; }
+.doc-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.doc-list a { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--clay-pale); border-radius: var(--r); background: #fbfcfb; color: var(--ink); text-decoration: none; font-size: 0.85rem; }
+.doc-list a .ico { flex: none; width: 18px; height: 18px; color: var(--ink-2); }

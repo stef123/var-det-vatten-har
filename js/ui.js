@@ -2042,7 +2042,17 @@ function openPendingRemain() {
 
 /** Fäll ut lämningens kort i listan och visa det (om fliken är öppen). */
 function openRemainCard(id) {
-  const li = els.placesBody.querySelector(`li.place[data-id="${cssId(id)}"]`);
+  let li = els.placesBody.querySelector(`li.place[data-id="${cssId(id)}"]`);
+  // Längre ner än "Visa fler"? Visa listan fram till lämningen.
+  if (!li && state.places && state.places.places) {
+    const i = state.places.places.findIndex((x) => x.id === id);
+    if (i >= state.placeLimit) {
+      state.placeLimit = Math.ceil((i + 1) / 8) * 8;
+      pendingRemain = null; // undvik att renderPlaces öppnar på nytt
+      renderPlaces();
+      li = els.placesBody.querySelector(`li.place[data-id="${cssId(id)}"]`);
+    }
+  }
   if (!li) return false;
   if (!li.classList.contains('open')) {
     const head = li.querySelector('[data-act="toggle"]');
@@ -2346,10 +2356,14 @@ async function showNotes(id, btn) {
   }
   if (out.dataset.open !== '1') return;
   if (!notes.length && !imgs.open.length && !imgs.closed.length && !imgs.noImage.length) {
+    // (notes = alla dokument här)
     out.innerHTML = `<div>${chipHtml('okant')}</div><p>Arkivet har inga inskannade anteckningar, foton eller ritningar för den här lämningen.</p>`;
     return;
   }
   let html = '';
+  const books = notes.filter((n) => n.kind === 'inventeringsbok');
+  const docs = notes.filter((n) => n.kind !== 'inventeringsbok');
+  notes = books;
   if (notes.length) {
     const btns = notes.map((n, i) => `<button type="button" class="photo photo--doc" data-act="photo" data-group="d" data-i="${i}"
         data-large="${esc(n.full)}" data-cap="${esc(n.label)}" data-lic="${esc(n.license)}" data-org="Riksantikvarieämbetet" data-page="${esc(n.link)}">
@@ -2359,6 +2373,11 @@ async function showNotes(id, btn) {
     html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
       <div class="photo-strip">${btns}</div>
       <p class="fine">Handskrivna uppslag ur inventeringsböckerna (CC0). Ett uppslag kan gälla flera lämningar; året står ofta på uppslaget.</p>`;
+  }
+  if (docs.length) {
+    // Övriga dokument (t.ex. protokoll, rapporter) är ofta PDF – länka i stället för att visa bild.
+    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Dokument</strong> i arkivet</span></div>
+      <ul class="doc-list">${docs.map((n) => `<li><a href="${esc(n.link)}" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>${esc(n.label)}</a></li>`).join('')}</ul>`;
   }
   if (imgs.open.length) {
     const btns = imgs.open.map((m, i) => {
