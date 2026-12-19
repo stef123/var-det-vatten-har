@@ -2073,6 +2073,6 @@ function setupInstall() {
   const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   if (iOS) {
     box.hidden = false;
-    text.innerHTML = 'Då öppnas den som en egen app, utan adressfält. I Safari: tryck på <strong>Dela</strong> <svg class="ico ico--inline" aria-hidden="true"><use href="#i-share"/></svg> och välj <strong>Lägg till på hemskärmen</strong>.';
+    text.innerHTML = 'Då öppnas den som en egen app, utan adressfält. I Safari: tryck på <strong>•••</strong> bredvid adressfältet, sedan <strong>Dela</strong> <svg class="ico ico--inline" aria-hidden="true"><use href="#i-share"/></svg>, scrolla ner och välj <strong>Lägg till på hemskärmen</strong>. (Har Safari en egen Dela-knapp i verktygsfältet går det också att börja där.)';
   }
 }
