@@ -28,6 +28,7 @@ import { forestModel, speciesText } from './forest.js';
 import { raaUuid, fetchDetail, visibilityOf, periodsMentioned, cleanDescription, informative } from './raaDetail.js';
 import { fetchRunesNear, runeLevel, runeBp, runeSpanText, whereNow } from './runes.js';
 import { NEAREST, findNearest } from './nearest.js';
+import { buildShareLink, readShareLink } from './share.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -221,7 +222,14 @@ export function init() {
 
   setYear(0, { query: false });
   renderVeg();
-  locate({ auto: true });
+  const shared = readShareLink(location.hash);
+  if (shared) applyShareLink(shared);
+  else locate({ auto: true });
+  // En länk som öppnas medan appen redan är igång.
+  window.addEventListener('hashchange', () => {
+    const sh = readShareLink(location.hash);
+    if (sh) applyShareLink(sh);
+  });
 }
 
 function initMap() {
@@ -356,7 +364,8 @@ function setPoint(point, source, accuracy, { label = null, keepHome = false } = 
   stopPlay();
   if (!keepHome) state.home = null;
   if (source !== 'gps' && state.follow) stopFollow();
-  state.placeLabel = source === 'lamning' ? label : null;
+  state.placeLabel = source === 'lamning' || source === 'shared' ? label : null;
+  state.placeRemainId = null;
   state.focus = null;
   state.placeSeq++;
   state.point = point;
@@ -400,6 +409,8 @@ function renderPlace() {
     els.placeLine.innerHTML = `<span>${t}</span>${chipHtml('matt')}`;
   } else if (state.source === 'lamning') {
     els.placeLine.textContent = `Vald plats: ${state.placeLabel || 'lämningen'}`;
+  } else if (state.source === 'shared') {
+    els.placeLine.textContent = `Delad plats${state.placeLabel ? `: ${state.placeLabel}` : ''} (från en länk)`;
   } else {
     els.placeLine.textContent = 'Vald plats på kartan';
   }
@@ -952,6 +963,7 @@ function renderPlaces() {
       <em>typiska</em> för lämningstypen, inte den enskilda lämningens. Allt är inte hittat än.</p>`;
   els.placesBody.innerHTML = html + '<div id="runes-extra"></div>';
   observePlaceDetails();
+  openPendingRemain();
   if (state.tab === 'lamningar') loadRunes();
   applyRunes();
 }
@@ -1671,6 +1683,7 @@ function moveToPlace(p) {
   if (!state.point) return;
   if (!state.home) state.home = { point: state.point, source: state.source, accuracy: state.accuracy };
   setPoint({ lat: p.lat, lon: p.lon }, 'lamning', null, { label: placeTitle(p), keepHome: true });
+  state.placeRemainId = p.id;
   setTab('karta');
 }
 
@@ -1696,6 +1709,8 @@ function fromYouText() {
 
 const ICO = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
 
+const SHARE_BTN = `<button type="button" class="ctx-btn ctx-btn--icon" data-ctx="share" aria-label="Dela platsen" title="Dela platsen"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg></button>`;
+
 function renderCtx() {
   const rows = [];
   // Platsen: live (fylld) eller förflyttad (ofylld) — samma grammatik som tiden.
@@ -1705,15 +1720,16 @@ function renderCtx() {
   } else if (isLive()) {
     const acc = state.accuracy ? ` · GPS ±${Math.round(state.accuracy)} m` : '';
     rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot pl-dot--live" aria-hidden="true"></span><span class="ctx-k">Här</span><span class="ctx-pm">${acc}</span><span class="vh"> (live)</span></span>
-      <button type="button" class="ctx-btn" data-ctx="follow" aria-pressed="${state.follow}">${ICO('i-locate')}${state.follow ? 'Följer dig' : 'Följ mig'}</button></div>`);
+      <span class="ctx-acts">${SHARE_BTN}<button type="button" class="ctx-btn" data-ctx="follow" aria-pressed="${state.follow}">${ICO('i-locate')}${state.follow ? 'Följer dig' : 'Följ mig'}</button></span></div>`);
   } else {
-    const name = state.source === 'lamning' ? state.placeLabel || 'Lämningen' : 'Vald plats';
+    const name = state.source === 'lamning' ? state.placeLabel || 'Lämningen'
+      : state.source === 'shared' ? (state.placeLabel ? `Delad: ${state.placeLabel}` : 'Delad plats') : 'Vald plats';
     const rel = fromYouText();
     const back = state.home && state.home.source !== 'gps'
       ? `<button type="button" class="ctx-btn ctx-btn--icon" data-ctx="home" aria-label="Tillbaka till förra platsen" title="Tillbaka till förra platsen">${ICO('i-back')}</button>`
       : '';
     rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot" aria-hidden="true"></span><span class="ctx-k">${esc(name)}</span>${rel ? `<span class="ctx-pm"> · ${rel}</span>` : ''}<span class="vh"> (förflyttad)</span></span>
-      <span class="ctx-acts">${back}<button type="button" class="ctx-btn ctx-btn--main" data-ctx="here">${ICO('i-locate')}Min plats</button></span></div>`);
+      <span class="ctx-acts">${SHARE_BTN}${back}<button type="button" class="ctx-btn ctx-btn--main" data-ctx="here">${ICO('i-locate')}Min plats</button></span></div>`);
   }
   if (state.focus) {
     const f = state.focus;
@@ -1787,7 +1803,8 @@ function updateCamAway() {
   const away = !!state.point && !isLive();
   els.camAway.hidden = !away;
   if (away) {
-    const name = state.source === 'lamning' ? state.placeLabel || 'en lämning' : 'en punkt på kartan';
+    const name = state.source === 'lamning' ? state.placeLabel || 'en lämning'
+      : state.source === 'shared' ? 'en delad plats' : 'en punkt på kartan';
     const rel = fromYouText();
     els.camAwayText.textContent = `Kameran visar det du ser där du står, men vald plats är ${name}${rel ? `, ${rel}` : ''}. Vattenlinjen och träden skulle hamna fel i bilden.`;
     els.camStart.hidden = true;
@@ -1804,6 +1821,7 @@ function onCtxClick(e) {
   const a = b.dataset.ctx;
   if (a === 'home') goHome();
   else if (a === 'here') useMyPlace();
+  else if (a === 'share') shareHere();
   else if (a === 'follow') (state.follow ? stopFollow() : startFollow());
   else if (a === 'clear') clearFocus();
   else if (a === 'show' && state.focus) {
@@ -1894,4 +1912,76 @@ async function renderSoilAt() {
     : `<div class="soil-word"><strong>${esc(s.name)}</strong></div>
        <p class="pm">Jordarten säger inget om forna sjöar här. Grönblå ytor på kartan visar var det finns sjösediment i närheten.</p>`;
   els.soilAt.insertAdjacentHTML('beforeend', '<p class="fine">Källa: SGU, Jordarter 1:25 000–1:100 000 (CC0).</p>');
+}
+
+/* ── Dela en plats (länk) ────────────────────────────────────────────── */
+// #p=lat,lon&t=årFöre1950&v=flik&m=vy&l=lämningsid — bara det som är valt.
+
+/** Bygg en delningslänk. Exporteras inte; logiken finns i share.js för test. */
+function shareHere() {
+  if (!state.point) { flashPlace('Välj en plats först.'); return; }
+  if (isLive() && !window.confirm('Länken innehåller din nuvarande position (avrundad till ca 10 m). Vill du dela den?')) return;
+  const openLi = state.tab === 'lamningar' ? els.placesBody.querySelector('li.place.open') : null;
+  const remain = (state.focus && state.focus.id) || state.placeRemainId || (openLi && openLi.dataset.id) || null;
+  const url = buildShareLink(location.origin + location.pathname, {
+    point: state.point,
+    bp: state.yearsBP,
+    tab: state.tab,
+    view: state.tab === 'utsikt' ? state.view : null,
+    remain,
+  });
+  const when = state.yearsBP <= 1 ? 'idag' : formatYear(state.yearsBP);
+  const what = state.placeLabel || (remain && findPlace(remain) ? placeTitle(findPlace(remain)) : 'En plats');
+  const text = `${what}, ${when} – Var det vatten här?`;
+  if (navigator.share) {
+    navigator.share({ title: 'Var det vatten här?', text, url }).catch(() => {});
+    return;
+  }
+  const done = () => flashPlace('Länken är kopierad.');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done, () => window.prompt('Kopiera länken:', url));
+  } else {
+    window.prompt('Kopiera länken:', url);
+  }
+}
+
+let pendingRemain = null;
+
+function applyShareLink(sh) {
+  // Länken används en gång; ta bort den så att en omladdning blir som vanligt.
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignoreras */ }
+  setPoint(sh.point, 'shared', null, { label: null });
+  pendingRemain = sh.remain ? { id: sh.remain, point: state.point } : null;
+  if (sh.bp != null) setYear(sh.bp);
+  if (sh.tab) setTab(sh.tab);
+  if (sh.tab === 'utsikt' && sh.view) setMode(sh.view);
+  // Avstånd "från dig" om GPS redan är tillåten – utan att fråga.
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then((st) => {
+      if (st.state === 'granted') getPosition().then((pos) => { noteGps(pos); renderCtx(); }).catch(() => {});
+    }).catch(() => {});
+  }
+}
+
+/** När listan är klar: öppna och peka ut lämningen som länken nämnde. */
+function openPendingRemain() {
+  if (!pendingRemain) return;
+  const want = pendingRemain;
+  pendingRemain = null; // gäller bara den delade platsen, och bara en gång
+  if (want.point !== state.point) return;
+  const p = findPlace(want.id);
+  if (!p) { flashPlace(`Lämningen i länken (${want.id}) finns inte i listan här.`); return; }
+  if (state.source === 'shared' && approxDistanceM(state.point, p) < 15) {
+    state.placeLabel = placeTitle(p);
+    state.placeRemainId = p.id;
+    renderPlace();
+    renderCtx();
+  }
+  if (map) map.showTarget(state.point, p);
+  const li = els.placesBody.querySelector(`li.place[data-id="${cssId(p.id)}"]`);
+  if (li && !li.classList.contains('open')) {
+    const head = li.querySelector('[data-act="toggle"]');
+    if (head) head.click();
+  }
+  if (li && state.tab === 'lamningar') li.scrollIntoView({ block: 'start' });
 }
