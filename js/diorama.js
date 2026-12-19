@@ -15,7 +15,7 @@
 
 import { polygonRings } from './geom.js';
 import { kindOf } from './sguClient.js';
-import { rng, seedFor, pickSpecies, heightOf } from './forest.js';
+import { rng, seedFor, pickSpecies, heightOf, FIELD_M, inField } from './forest.js';
 
 /** Träden i 3D är förstorade, annars syns de inte på 5 km. */
 export const TREE_ENLARGE = 4;
@@ -29,7 +29,7 @@ const TREE_COLOR = { gran: 0x2e4a2e, tall: 0x55602f, bjork: 0x7f9c4c, lov: 0x4c7
  * säkert ovanför vattennivån (ovanför det osäkra bandet).
  * @param {(px:number,py:number)=>number} heightAt höjd (m) i utsnittets pixlar
  */
-export function terrainTrees(point, model, heightAt, est, crop, n = TREE_CANDIDATES) {
+export function terrainTrees(point, model, heightAt, est, crop, n = TREE_CANDIDATES, skip = null) {
   if (!model || model.status !== 'ok') return [];
   const r = rng(seedFor(point) ^ 0x9e3779b9);
   const out = [];
@@ -42,6 +42,7 @@ export function terrainTrees(point, model, heightAt, est, crop, n = TREE_CANDIDA
     if (u >= model.forest) continue;
     const h = heightAt(px, py);
     if (est && h <= est.level + est.delta) continue;
+    if (skip && skip(px, py)) continue; // inga träd mitt i en åker
     const sp = pickSpecies(model.species, v);
     if (sp) out.push({ px, py, h, s, species: sp });
   }
@@ -190,6 +191,7 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform float uLevel; uniform float uDelta;
+  uniform float uCrop; uniform float uCropSure; uniform float uField;
   varying float vH; varying vec3 vPos;
   void main() {
     vec3 water = vec3(0.180, 0.424, 0.620);
@@ -206,9 +208,75 @@ const FRAG = /* glsl */ `
     } else {
       float t = clamp((vH - uLevel) / 120.0, 0.0, 1.0);
       c = mix(land, vec3(0.53, 0.56, 0.55), t) * light;
+      // Åkrar: andelen rutor = andelen odlad mark i pollendata (platserna påhittade).
+      if (uCrop > 0.0 && abs(n.y) > 0.88) {
+        vec2 cell = floor(vPos.xz / uField);
+        float hsh = fract(sin(cell.x * 127.1 + cell.y * 311.7) * 43758.5453);
+        vec2 f = fract(vPos.xz / uField);
+        float inside = step(0.07, f.x) * step(f.x, 0.93) * step(0.07, f.y) * step(f.y, 0.93);
+        if (hsh < uCrop && inside > 0.5) {
+          float furrow = step(0.5, fract(vPos.x / 16.0));
+          vec3 crop = mix(vec3(0.80, 0.65, 0.34), vec3(0.69, 0.54, 0.27), furrow);
+          if (uCropSure < 0.5) {
+            // Osäker andel: randig åker, samma grammatik som överallt.
+            float s = step(0.5, fract((vPos.x - vPos.z) / 44.0));
+            crop = mix(crop, land, s * 0.65);
+          }
+          c = crop * light;
+        }
+      }
     }
     gl_FragColor = vec4(c, 1.0);
   }`;
+
+/**
+ * "Du": en liten gubbe (kropp + huvud) i stark orange, en vit ring på marken och
+ * etiketten "Du". En svag kopia ritas utan djuptest, så att gubben anas även
+ * bakom en kulle. Höjd ≈ h (förstorad, annars syns den inte på 5 km).
+ */
+function makePerson(THREE, h) {
+  const g = new THREE.Group();
+  const color = 0xff6a13;
+  const parts = (mat) => {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.13, h * 0.2, h * 0.62, 12), mat);
+    body.position.y = h * 0.31;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(h * 0.15, 16, 12), mat);
+    head.position.y = h * 0.8;
+    return [body, head];
+  };
+  const solid = new THREE.MeshBasicMaterial({ color });
+  const ghost = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthTest: false });
+  for (const m of parts(solid)) g.add(m);
+  for (const m of parts(ghost)) { m.renderOrder = 10; g.add(m); }
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(h * 0.38, h * 0.5, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = h * 0.02;
+  ring.renderOrder = 9;
+  g.add(ring);
+  // Etikett "Du" (canvas-sprite, alltid läsbar).
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#1f1c18';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(8, 8, 112, 48, 10); else ctx.rect(8, 8, 112, 48);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 32px "Fira Sans", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Du', 64, 34);
+  const tex = new THREE.CanvasTexture(cv);
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  label.scale.set(h * 0.9, h * 0.45, 1);
+  label.position.y = h * 1.3;
+  label.renderOrder = 11;
+  g.add(label);
+  return g;
+}
 
 export class Diorama {
   constructor(root, { onStatus } = {}) {
@@ -252,15 +320,36 @@ export class Diorama {
     const u = this.mesh.material.uniforms;
     u.uLevel.value = est.level;
     u.uDelta.value = est.delta;
+    this._applyCrops();
+    this._placePerson();
     this._buildTrees();
     this.onStatus(statusText(est, result, this.forest));
     this._render();
+  }
+
+  /** Gubben står på marken — eller på vattenytan om platsen låg under vatten. */
+  _placePerson() {
+    if (!this.pin) return;
+    let ground = this.here;
+    if (this.est) ground = Math.max(ground, this.est.level - this.est.delta);
+    this.pin.position.set(0, ground * EXAGGERATION, 0);
+  }
+
+  /** Andelen åker till shadern (0 = inga åkrar). */
+  _applyCrops() {
+    if (!this.mesh) return;
+    const u = this.mesh.material.uniforms;
+    const c = this.forest && this.forest.status !== 'none' ? this.forest.crops : null;
+    const off = !c || (this.result && this.result.status === 'ice');
+    u.uCrop.value = off ? 0 : c.share;
+    u.uCropSure.value = c && c.level === 'troligt' ? 1 : 0;
   }
 
   /** Skogsmodell (forestModel) — ritas som träd på marken. */
   setForest(model) {
     this.forest = model;
     if (!this.mesh) return;
+    this._applyCrops();
     this._buildTrees();
     if (this.est) this.onStatus(statusText(this.est, this.result, model));
     this._render();
@@ -277,7 +366,11 @@ export class Diorama {
     if (!this.forest || this.forest.status !== 'ok' || !this.est) return;
     if (this.result && this.result.status === 'ice') return;
     const { h } = this.hm;
-    const trees = terrainTrees(this.point, this.forest, (px, py) => sample(h, px, py), this.est, CROP);
+    const mppT = metersPerPixel(this.point.lat);
+    const share = this.forest.crops ? this.forest.crops.share : 0;
+    const toWorld = (p) => (p / (CROP - 1) - 0.5) * CROP * mppT;
+    const skip = share ? (px, py) => inField(toWorld(px), toWorld(py), share) : null;
+    const trees = terrainTrees(this.point, this.forest, (px, py) => sample(h, px, py), this.est, CROP, TREE_CANDIDATES, skip);
     if (!trees.length) return;
     if (!this.treeGeo) {
       // Kon för barrträd/en, "klot" på stam för lövträd. Foten i y = 0, höjd 1.
@@ -365,21 +458,20 @@ export class Diorama {
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { uLevel: { value: 0 }, uDelta: { value: 5 }, uEx: { value: EXAGGERATION } },
+      uniforms: {
+        uLevel: { value: 0 }, uDelta: { value: 5 }, uEx: { value: EXAGGERATION },
+        uCrop: { value: 0 }, uCropSure: { value: 1 }, uField: { value: FIELD_M },
+      },
     });
     this.mesh = new THREE.Mesh(geo, mat);
     this.scene.add(this.mesh);
 
-    // Du står här: en rostfärgad stav i mitten.
+    // Du står här: en liten gubbe i stark färg, ring på marken och etiketten "Du".
     if (this.pin) this.scene.remove(this.pin);
-    const here = sample(h, CROP / 2, CROP / 2);
-    const pinH = Math.max(80, (max - min) * EXAGGERATION * 0.25);
-    this.pin = new THREE.Mesh(
-      new THREE.CylinderGeometry(size / 300, size / 300, pinH, 8),
-      new THREE.MeshBasicMaterial({ color: 0xb5451b }),
-    );
-    this.pin.position.set(0, here * EXAGGERATION + pinH / 2, 0);
+    this.here = sample(h, CROP / 2, CROP / 2);
+    this.pin = makePerson(THREE, size / 26);
     this.scene.add(this.pin);
+    this._placePerson();
     this.center = (min + max) / 2 * EXAGGERATION;
   }
 
@@ -442,7 +534,11 @@ export function statusText(est, result, forest = null) {
   const trees = forest && forest.status === 'ok'
     ? ` Träden: statistisk skog för trakten (täthet och trädslag från pollendata, platserna påhittade), förstorade ×${TREE_ENLARGE}.`
     : '';
-  const ex = `Höjder ×${EXAGGERATION}. Terräng: grov global höjdmodell.${trees}`;
+  const c = forest && forest.status !== 'none' ? forest.crops : null;
+  const crops = c
+    ? ` Åkrar: ca ${Math.max(1, Math.round(c.share * 100))} % av marken var odlad enligt pollendata${c.names.length ? ` (${c.names.join(', ')})` : ''}${c.level === 'troligt' ? '' : ', osäkert (randiga åkrar)'}; platserna påhittade.`
+    : '';
+  const ex = `Höjder ×${EXAGGERATION}. Terräng: grov global höjdmodell.${trees}${crops} Orange gubbe = du.`;
   if (result && result.status === 'ice') return `Platsen låg under inlandsisen. Isen visas inte i 3D än. ${ex}`;
   if (est.basis === 'all_water') return `Hela utsnittet låg under vatten enligt SGU. ${ex}`;
   if (est.basis === 'all_land') return `Ingen strandlinje inom utsnittet (ca 5 km). ${ex}`;

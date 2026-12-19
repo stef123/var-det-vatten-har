@@ -46,8 +46,9 @@ export function forestModel(res, where = 'land') {
   if (where === 'ice') return { status: 'none', reason: 'ice' };
   if (where === 'water') return { status: 'none', reason: 'water' };
   if (!res || res.status !== 'ok') return { status: 'unknown', reason: res ? res.status : 'missing' };
+  const crops = cropModel(res);
   const xs = ['ET', 'ST'].filter((k) => res.lct && res.lct[k]);
-  if (!xs.length) return { status: 'unknown', reason: 'no_lct' };
+  if (!xs.length) return { status: 'unknown', reason: 'no_lct', crops };
   const forest = xs.reduce((a, k) => a + res.lct[k][0], 0);
   const forestSe = Math.sqrt(xs.reduce((a, k) => a + res.lct[k][1] ** 2, 0));
   const trees = (res.trees || []).filter((t) => t.mean > 0);
@@ -64,6 +65,7 @@ export function forestModel(res, where = 'land') {
   return {
     status: species.length ? 'ok' : 'unknown',
     reason: species.length ? undefined : 'no_trees',
+    crops,
     forest: Math.max(0, Math.min(1, forest)),
     forestSe,
     level: vegLevel(forest, forestSe, res.neighbour),
@@ -72,6 +74,35 @@ export function forestModel(res, where = 'land') {
     neighbour: !!res.neighbour,
     distanceKm: res.distanceKm || 0,
   };
+}
+
+/**
+ * Odling: summan av odlade växter (sädesslag m.fl.) i REVEALS = andel av
+ * marken som var åker. Under 0,2 % räknas som inga spår.
+ */
+export function cropModel(res) {
+  const list = ((res && res.crops) || []).filter((t) => t.mean > 0);
+  const share = list.reduce((a, t) => a + t.mean, 0);
+  if (share < 0.002) return null;
+  const se = Math.sqrt(list.reduce((a, t) => a + (t.se || 0) ** 2, 0));
+  return {
+    share: Math.min(1, share),
+    se,
+    level: vegLevel(share, se, res.neighbour),
+    names: list.slice(0, 2).map((t) => t.sv.toLowerCase()),
+  };
+}
+
+/** Åkrarnas rutnät i 3D (meter). Samma hash i JS och i shadern. */
+export const FIELD_M = 150;
+export function fieldHash(ix, iz) {
+  const v = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+/** Ligger världspunkten (x, z i meter) i en åker, givet andelen åker? */
+export function inField(x, z, share) {
+  if (!share) return false;
+  return fieldHash(Math.floor(x / FIELD_M), Math.floor(z / FIELD_M)) < share;
 }
 
 /** Kort text: "tall 40 %, björk 30 %, ek 15 %" (andel av träden). */
