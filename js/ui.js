@@ -251,6 +251,7 @@ function setMode(mode, { fromGesture = false } = {}) {
   if (mode === '3d') {
     stopCamera();
     if (!diorama) diorama = new Diorama(els.diorama, { onStatus: (t) => { els.dioramaNote.textContent = t; } });
+    diorama.setForest(currentForest()); // skog och åkrar direkt, inte först vid nästa ändring
     diorama.show(state.point, state.result);
     return;
   }

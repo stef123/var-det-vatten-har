@@ -191,7 +191,7 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform float uLevel; uniform float uDelta;
-  uniform float uCrop; uniform float uCropSure; uniform float uField;
+  uniform float uCrop; uniform float uCropSure; uniform float uField; uniform float uBase;
   varying float vH; varying vec3 vPos;
   void main() {
     vec3 water = vec3(0.180, 0.424, 0.620);
@@ -206,7 +206,8 @@ const FRAG = /* glsl */ `
       float s = step(0.5, fract((vPos.x + vPos.z) / 60.0));
       c = mix(water, land * light, s);
     } else {
-      float t = clamp((vH - uLevel) / 120.0, 0.0, 1.0);
+      // Grönt nära vatten-/bottennivån, gråare uppåt (inte grått överallt när havet saknas).
+      float t = clamp((vH - max(uLevel, uBase)) / 120.0, 0.0, 1.0);
       c = mix(land, vec3(0.53, 0.56, 0.55), t) * light;
       // Åkrar: andelen rutor = andelen odlad mark i pollendata (platserna påhittade).
       if (uCrop > 0.0 && abs(n.y) > 0.88) {
@@ -271,7 +272,7 @@ function makePerson(THREE, h) {
   ctx.fillText('Du', 64, 34);
   const tex = new THREE.CanvasTexture(cv);
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-  label.scale.set(h * 0.9, h * 0.45, 1);
+  label.scale.set(h * 1.4, h * 0.7, 1);
   label.position.y = h * 1.3;
   label.renderOrder = 11;
   g.add(label);
@@ -460,7 +461,7 @@ export class Diorama {
       fragmentShader: FRAG,
       uniforms: {
         uLevel: { value: 0 }, uDelta: { value: 5 }, uEx: { value: EXAGGERATION },
-        uCrop: { value: 0 }, uCropSure: { value: 1 }, uField: { value: FIELD_M },
+        uCrop: { value: 0 }, uCropSure: { value: 1 }, uField: { value: FIELD_M }, uBase: { value: min },
       },
     });
     this.mesh = new THREE.Mesh(geo, mat);
@@ -541,6 +542,6 @@ export function statusText(est, result, forest = null) {
   const ex = `Höjder ×${EXAGGERATION}. Terräng: grov global höjdmodell.${trees}${crops} Orange gubbe = du.`;
   if (result && result.status === 'ice') return `Platsen låg under inlandsisen. Isen visas inte i 3D än. ${ex}`;
   if (est.basis === 'all_water') return `Hela utsnittet låg under vatten enligt SGU. ${ex}`;
-  if (est.basis === 'all_land') return `Ingen strandlinje inom utsnittet (ca 5 km). ${ex}`;
+  if (est.basis === 'all_land') return `Inget hav eller issjö inom utsnittet (ca 5 km); sjöar visas inte i 3D än. ${ex}`;
   return `Vattennivån är uppskattad till ca ${Math.round(est.level)} m ö.h. ± ${Math.round(est.delta)} m (randigt = osäkert). ${ex}`;
 }

@@ -955,3 +955,6 @@ body[data-tab="karta"] .stage {
 .rune-translit { font: 500 1rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .01em; overflow-wrap: anywhere; }
 .rune-norm { font-style: italic; color: var(--ink-2); }
 .rune-trans { line-height: 1.45; }
+
+/* 3D: bildtexten överst, så att den inte täcker Min plats. */
+.diorama-note { top: 8px; bottom: auto; max-height: 40%; overflow-y: auto; }
