@@ -1220,7 +1220,7 @@ function historyHtml(p, hist) {
   const explain = hist.methods
     .map((m) => `<dt>${esc(m.label)} <span class="pm">· första ${m.first}</span></dt><dd>${esc(METHODS[m.key].text)}</dd>`)
     .join('');
-  return `<div class="photos-head">${chipHtml('matt')} <span><strong>Samma häll genom åren</strong> (${esc(p.id)})</span></div>
+  return `<div class="photos-head"><span><strong>Samma häll genom åren</strong> (${esc(p.id)})</span></div>
     <p class="doc-sum">Dokumenterad ${hist.count} gånger ${span}: ${esc(meth)}.</p>
     <div class="photo-strip photo-strip--time">${shown.map((ph, i) => photoBtn(ph, i, 'h', { dated: true })).join('')}</div>
     <details class="doc-why"><summary>Varför ser bilderna olika ut?</summary>
@@ -2370,13 +2370,13 @@ async function showNotes(id, btn) {
         <img src="${esc(n.thumb)}" alt="${esc(n.label)}" loading="lazy" decoding="async">
         <span class="photo-type">${n.kind === 'inventeringsbok' ? `Uppslag${n.page ? ` ${n.page}` : ''}` : 'Dokument'}</span>
       </button>`).join('');
-    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
+    html += `<div class="photos-head"><span><strong>Fältanteckningar</strong> från fornminnesinventeringen</span></div>
       <div class="photo-strip">${btns}</div>
       <p class="fine">Handskrivna uppslag ur inventeringsböckerna (CC0). Ett uppslag kan gälla flera lämningar; året står ofta på uppslaget.</p>`;
   }
   if (docs.length) {
     // Övriga dokument (t.ex. protokoll, rapporter) är ofta PDF – länka i stället för att visa bild.
-    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Dokument</strong> i arkivet</span></div>
+    html += `<div class="photos-head"><span><strong>Dokument</strong> i arkivet</span></div>
       <ul class="doc-list">${docs.map((n) => `<li><a href="${esc(n.link)}" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>${esc(n.label)}</a></li>`).join('')}</ul>`;
   }
   if (imgs.open.length) {
@@ -2389,7 +2389,7 @@ async function showNotes(id, btn) {
         <span class="photo-type">${esc(tag)}</span>
       </button>`;
     }).join('');
-    html += `<div class="photos-head">${chipHtml('matt')} <span><strong>Foton och ritningar</strong> i arkivet</span></div>
+    html += `<div class="photos-head"><span><strong>Foton och ritningar</strong> i arkivet</span></div>
       <div class="photo-strip">${btns}</div>`;
   }
   if (imgs.closed.length) {

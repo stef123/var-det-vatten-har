@@ -1245,3 +1245,8 @@ body[data-tab="karta"] .stage {
 .doc-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
 .doc-list a { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--clay-pale); border-radius: var(--r); background: #fbfcfb; color: var(--ink); text-decoration: none; font-size: 0.85rem; }
 .doc-list a .ico { flex: none; width: 18px; height: 18px; color: var(--ink-2); }
+
+/* Källraden på kartan: en smal rad längst ner; knappar och kort ligger ovanför den. */
+.leaflet-control-attribution { font-size: 0.68rem; line-height: 1.5; padding: 0 6px !important; white-space: nowrap; }
+.stage[data-mode="map"] #locate-btn { bottom: 28px; }
+.map-card { bottom: 28px; }

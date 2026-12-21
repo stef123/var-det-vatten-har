@@ -64,9 +64,10 @@ export class HistoryMap {
       maxZoom: 18,
       crossOrigin: 'anonymous', // så att kartbilden kan sparas (canvas blir inte "smutsig")
       attribution:
-        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · ' +
-        'Forntida vatten: <a href="https://www.sgu.se">SGU</a>',
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://www.sgu.se">SGU</a> · RAÄ',
     }).addTo(this.map);
+    // Kort källrad (Leaflet nämns under Källor och licenser) så att den inte skymmer knapparna.
+    if (this.map.attributionControl && this.map.attributionControl.setPrefix) this.map.attributionControl.setPrefix(false);
 
     // Skalstock (meter/km) uppe till vänster under zoomknapparna.
     if (L.control && L.control.scale) L.control.scale({ imperial: false, maxWidth: 120, position: 'topleft' }).addTo(this.map);
