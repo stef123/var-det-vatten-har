@@ -73,6 +73,7 @@ export function parseItem(it) {
     license: lic.label,
     src: small,
     large: iiifSized(hi, 1400),
+    zoom: iiifSized(hi, 3200) || null,
     page: html ? html.content.replace(/^http:/, 'https:') : null,
     lat: c && Number.isFinite(c[1]) ? c[1] : null,
     lon: c && Number.isFinite(c[0]) ? c[0] : null,

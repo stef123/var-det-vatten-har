@@ -1250,3 +1250,53 @@ body[data-tab="karta"] .stage {
 .leaflet-control-attribution { font-size: 0.68rem; line-height: 1.5; padding: 0 6px !important; white-space: nowrap; }
 .stage[data-mode="map"] #locate-btn { bottom: 28px; }
 .map-card { bottom: 28px; }
+
+/* ── Bildvisare i helskärm (egen zoom, sidan zoomas inte) ───────────── */
+.viewer {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; background: #111614; color: #f3f5f3; overflow: hidden;
+}
+.viewer[open] { display: grid; grid-template-rows: auto 1fr auto; }
+.viewer::backdrop { background: #111614; }
+html.viewer-open { overflow: hidden; }
+.viewer-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 6px; background: rgba(17, 22, 20, 0.9); z-index: 2;
+}
+.viewer-count { font: 600 0.9rem var(--ui); font-variant-numeric: tabular-nums; padding-left: 4px; }
+.viewer-tools { display: flex; gap: 6px; }
+.viewer-btn {
+  width: 44px; height: 44px; border-radius: var(--r); border: 1px solid rgba(243, 245, 243, 0.35);
+  background: transparent; color: #f3f5f3; font: 600 1.2rem var(--ui); cursor: pointer;
+}
+.viewer-close { background: #f3f5f3; color: #111614; border-color: #f3f5f3; }
+.viewer-btn:focus-visible, .viewer-nav:focus-visible { outline: 3px solid var(--ochre); outline-offset: 2px; }
+.viewer-stage { position: relative; overflow: hidden; touch-action: none; cursor: zoom-in; outline: none; }
+.viewer.is-zoomed .viewer-stage { cursor: grab; }
+.viewer-img {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; user-select: none;
+  -webkit-user-drag: none; image-rendering: auto; background: #f6f1e4;
+}
+.viewer-loading {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 999px; background: rgba(17, 22, 20, 0.85); font: 500 0.8rem var(--ui);
+}
+.viewer-nav {
+  position: absolute; top: 50%; width: 44px; height: 64px; margin-top: -32px; z-index: 2;
+  border: 0; border-radius: var(--r); background: rgba(17, 22, 20, 0.55); color: #f3f5f3; font: 400 2rem var(--ui); cursor: pointer;
+}
+.viewer-prev { left: 6px; }
+.viewer-next { right: 6px; }
+.viewer-nav[hidden] { display: none; }
+.viewer.is-zoomed .viewer-nav { opacity: 0.35; }
+.viewer-cap {
+  padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); background: rgba(17, 22, 20, 0.92);
+  font-size: 0.875rem; max-height: 30dvh; overflow-y: auto;
+}
+.viewer-cap p { margin: 0 0 4px; }
+.viewer-meta { color: #b4c0bb; font-size: 0.8rem; }
+.viewer-cap a { color: #f3f5f3; }
+
+/* "Bilder och arkiv": en grupp per arkiv */
+.media-group + .media-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
+.media-title { margin: 0 0 6px; font: 650 0.82rem var(--ui); letter-spacing: 0.02em; color: var(--ink-2); }

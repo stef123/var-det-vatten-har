@@ -31,6 +31,7 @@ import { NEAREST, findNearest } from './nearest.js';
 import { buildShareLink, readShareLink } from './share.js';
 import { snapshotMap } from './snapshot.js';
 import { fetchFieldNotes, fetchArchiveImages } from './fieldnotes.js';
+import { openViewer } from './viewer.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -1118,9 +1119,34 @@ async function showDetail(id, btn) {
 
 const photoCache = new Map();
 
-async function showPhotos(id, btn) {
+const NO_ARCHIVE = { open: [], closed: [], noImage: [] };
+
+/** Får lämningen bilder från hällristningsarkivet (SHFA)? */
+function wantsRockArt(p) {
+  return p.source === 'raa' && mayHaveRockArtImages(p);
+}
+
+/** Allt bildmaterial för en lämning: SHFA-bilder och RAÄ:s arkiv, hämtat parallellt. */
+function getMedia(p) {
+  const uuid = p.source === 'raa' ? raaUuid(p) : null;
+  return Promise.all([
+    wantsRockArt(p) ? getPhotos(p).catch(() => null) : Promise.resolve({ exact: [], near: [] }),
+    uuid ? fetchFieldNotes(uuid).catch(() => null) : Promise.resolve([]),
+    uuid ? fetchArchiveImages(uuid).catch(() => null) : Promise.resolve(NO_ARCHIVE),
+  ]).then(([shfa, notes, imgs]) => ({ shfa, notes, imgs }));
+}
+
+function mediaCount(m) {
+  const a = m.shfa ? m.shfa.exact.length + m.shfa.near.length : 0;
+  const b = m.notes ? m.notes.length : 0;
+  const c = m.imgs ? m.imgs.open.length + m.imgs.closed.length + m.imgs.noImage.length : 0;
+  return a + b + c;
+}
+
+/** "Bilder och arkiv": ett gemensamt utfällbart avsnitt, uppdelat efter innehåll. */
+async function showMedia(id, btn) {
   const p = findPlace(id);
-  const out = scopeOf(btn).querySelector(`[data-photos="${cssId(id)}"]`);
+  const out = scopeOf(btn).querySelector(`[data-media="${cssId(id)}"]`);
   if (!p || !out) return;
   if (out.dataset.open === '1') {
     out.dataset.open = '';
@@ -1130,15 +1156,26 @@ async function showPhotos(id, btn) {
   }
   out.dataset.open = '1';
   btn.setAttribute('aria-expanded', 'true');
-  out.innerHTML = '<span class="spinner"></span> Letar bilder i hällristningsarkivet …';
-  let r;
-  try {
-    r = await getPhotos(p);
-  } catch {
-    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta bilder just nu.</p>`;
+  out.innerHTML = '<span class="spinner"></span> Letar bilder och dokument i arkiven …';
+  const m = await getMedia(p);
+  if (out.dataset.open !== '1') return;
+  const failed = !m.shfa || !m.notes || !m.imgs;
+  if (!mediaCount(m)) {
+    out.innerHTML = `<div>${chipHtml('okant')}</div><p>${failed
+      ? 'Kunde inte hämta från arkiven just nu.'
+      : 'Arkiven har inga öppna bilder, fältanteckningar eller ritningar för den här lämningen.'}</p>`;
     return;
   }
-  out.innerHTML = photosHtml(p, r);
+  let html = '';
+  const archive = m.notes && m.imgs ? archiveHtml(m.notes, m.imgs) : '';
+  // Dokumentation först (fältanteckningar, äldre foton), sedan hällristningsarkivets bilder.
+  if (archive) html += `<section class="media-group"><h4 class="media-title">Riksantikvarieämbetets arkiv</h4>${archive}</section>`;
+  if (m.shfa && m.shfa.exact.length + m.shfa.near.length) {
+    html += `<section class="media-group"><h4 class="media-title">Hällristningsarkivet (SHFA)</h4>${photosHtml(p, m.shfa)}</section>`;
+  }
+  if (failed) html += '<p class="fine">Ett av arkiven svarade inte, så något kan saknas. Försök igen senare.</p>';
+  html += '<p class="fine">Tryck på en bild för att se den i helskärm och zooma.</p>';
+  out.innerHTML = html;
 }
 
 /** Bilder per lämning, hämtade en gång (samma löfte delas). */
@@ -1174,22 +1211,13 @@ function checkCardButtons(li) {
   li.dataset.checked = '1';
   const p = findPlace(li.dataset.id);
   if (!p) return;
-  const ph = li.querySelector('[data-act="photos"]');
-  if (ph) {
-    getPhotos(p).then((r) => {
-      const n = r.exact.length + r.near.length;
-      if (!n) greyOut(ph, 'Inga bilder');
-      else if (ph.isConnected) setActLabel(ph, `Bilder (${n})`);
+  const mb = li.querySelector('[data-act="media"]');
+  if (mb) {
+    getMedia(p).then((m) => {
+      const n = mediaCount(m);
+      if (!n && m.shfa && m.notes && m.imgs) greyOut(mb, 'Inga bilder i arkiven');
+      else if (n && mb.isConnected) setActLabel(mb, `Bilder och arkiv (${n})`);
     }).catch(() => {});
-  }
-  const nb = li.querySelector('[data-act="notes"]');
-  if (nb && li.dataset.uuid) {
-    Promise.all([fetchFieldNotes(li.dataset.uuid), fetchArchiveImages(li.dataset.uuid).catch(() => ({ open: [], closed: [], noImage: [] }))])
-      .then(([ns, im]) => {
-        const n = ns.length + im.open.length + im.closed.length + im.noImage.length;
-        if (!n) greyOut(nb, 'Inget i arkivet');
-        else setActLabel(nb, `Ur arkivet (${n})`);
-      }).catch(() => {});
   }
   const info = li.querySelector('[data-act="info"]');
   if (info && li.dataset.uuid) {
@@ -1204,7 +1232,7 @@ function photoBtn(ph, i, group, { dated = false } = {}) {
   const alt = `${ph.type}: ${ph.label}${who ? `, ${who}` : ''}`;
   const tag = dated && ph.year ? `${ph.year} · ${ph.type}` : ph.type;
   return `<button type="button" class="photo" data-act="photo" data-group="${group}" data-i="${i}"
-      data-large="${esc(ph.large || ph.src)}" data-cap="${esc(alt)}" data-lic="${esc(ph.license)}" data-page="${esc(ph.page || '')}">
+      data-large="${esc(ph.large || ph.src)}" data-zoom="${esc(ph.zoom || '')}" data-cap="${esc(alt)}" data-lic="${esc(ph.license)}" data-page="${esc(ph.page || '')}">
     <img src="${esc(ph.src)}" alt="${esc(alt)}" loading="lazy" decoding="async">
     <span class="photo-type">${esc(tag)}</span>
   </button>`;
@@ -1256,26 +1284,18 @@ function photosHtml(p, r) {
 }
 
 function openPhoto(b) {
-  let dlg = document.getElementById('photo-dialog');
-  if (!dlg) {
-    dlg = document.createElement('dialog');
-    dlg.id = 'photo-dialog';
-    dlg.className = 'photo-dialog';
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg || e.target.closest('[data-close]')) dlg.close();
-    });
-    document.body.appendChild(dlg);
-  }
-  const page = b.dataset.page
-    ? ` · <a href="${esc(b.dataset.page)}" target="_blank" rel="noopener">Visa i arkivet</a>`
-    : '';
-  dlg.innerHTML = `<figure>
-      <img src="${esc(b.dataset.large)}" alt="${esc(b.dataset.cap)}">
-      <figcaption>${esc(b.dataset.cap)} · ${esc(b.dataset.org || 'SHFA')} · ${esc(b.dataset.lic)}${page}</figcaption>
-    </figure>
-    <button type="button" class="btn" data-close>Stäng</button>`;
-  if (dlg.showModal) dlg.showModal();
-  else dlg.setAttribute('open', '');
+  // Alla bilder i samma remsa blir en serie att bläddra i.
+  const strip = b.closest('.photo-strip') || b.parentElement;
+  const btns = [...strip.querySelectorAll('[data-act="photo"]')];
+  const items = btns.map((x) => ({
+    src: x.dataset.large,
+    zoom: x.dataset.zoom || null,
+    cap: x.dataset.cap,
+    org: x.dataset.org || 'SHFA',
+    lic: x.dataset.lic,
+    page: x.dataset.page || null,
+  }));
+  openViewer(items, Math.max(0, btns.indexOf(b)));
 }
 
 function placeHtml(p) {
@@ -1300,10 +1320,9 @@ function placeHtml(p) {
   const info = uuid
     ? actBtn('info', p.id, 'i-info', 'Mer om lämningen', ' aria-expanded="false"')
     : '';
-  const photos = p.source === 'raa' && mayHaveRockArtImages(p)
-    ? actBtn('photos', p.id, 'i-image', 'Bilder', ' aria-expanded="false"')
+  const media = uuid || wantsRockArt(p)
+    ? actBtn('media', p.id, 'i-image', 'Bilder och arkiv', ' aria-expanded="false"')
     : '';
-  const notes = uuid ? actBtn('notes', p.id, 'i-notes', 'Ur arkivet', ' aria-expanded="false"') : '';
   // Hopfälld rad: symbol, namn, avstånd, synlighet. Tryck = resten.
   return `<li class="place" data-id="${p.id}"${uuid ? ` data-uuid="${uuid}"` : ''}>
     <button type="button" class="place-head" data-act="toggle" aria-expanded="false" aria-controls="pb-${domId(p.id)}">
@@ -1320,10 +1339,9 @@ function placeHtml(p) {
       <div class="place-hint"></div>
       <div class="place-then" data-then="${p.id}"></div>
       <div class="place-then" data-shore="${p.id}"></div>
-      <div class="place-photos" data-photos="${p.id}"></div>
-      <div class="place-photos" data-notes="${p.id}"></div>
+      <div class="place-photos" data-media="${p.id}"></div>
       <div class="place-info" data-info="${p.id}"></div>
-      <div class="place-links">${info}${go}${shore}${photos}${notes}${movetoBtn(p)}${links.join('')}</div>
+      <div class="place-links">${info}${media}${go}${shore}${movetoBtn(p)}${links.join('')}</div>
       ${source}
     </div>
   </li>`;
@@ -1370,10 +1388,8 @@ async function onPlacesClick(e) {
     }
   } else if (act === 'info') {
     showDetail(b.dataset.id, b);
-  } else if (act === 'photos') {
-    showPhotos(b.dataset.id, b);
-  } else if (act === 'notes') {
-    showNotes(b.dataset.id, b);
+  } else if (act === 'media') {
+    showMedia(b.dataset.id, b);
   } else if (act === 'photo') {
     openPhoto(b);
   } else if (act === 'go') {
@@ -2333,33 +2349,9 @@ async function saveMapImage(btn) {
 
 /* ── Fältanteckningar (inventeringsböcker) ───────────────────────────── */
 
-async function showNotes(id, btn) {
-  const p = findPlace(id);
-  const out = scopeOf(btn).querySelector(`[data-notes="${cssId(id)}"]`);
-  const uuid = p && p.source === 'raa' ? raaUuid(p) : null;
-  if (!p || !out || !uuid) return;
-  if (out.dataset.open === '1') {
-    out.dataset.open = '';
-    out.innerHTML = '';
-    btn.setAttribute('aria-expanded', 'false');
-    return;
-  }
-  out.dataset.open = '1';
-  btn.setAttribute('aria-expanded', 'true');
-  out.innerHTML = '<span class="spinner"></span> Letar i Riksantikvarieämbetets arkiv …';
-  let notes, imgs;
-  try {
-    [notes, imgs] = await Promise.all([fetchFieldNotes(uuid), fetchArchiveImages(uuid).catch(() => ({ open: [], closed: [], noImage: [] }))]);
-  } catch {
-    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Kunde inte hämta från arkivet just nu.</p>`;
-    return;
-  }
-  if (out.dataset.open !== '1') return;
-  if (!notes.length && !imgs.open.length && !imgs.closed.length && !imgs.noImage.length) {
-    // (notes = alla dokument här)
-    out.innerHTML = `<div>${chipHtml('okant')}</div><p>Arkivet har inga inskannade anteckningar, foton eller ritningar för den här lämningen.</p>`;
-    return;
-  }
+/** RAÄ-arkivets del: fältanteckningar, dokument, foton och ritningar. Tom sträng om inget finns. */
+function archiveHtml(notes, imgs) {
+  if (!notes.length && !imgs.open.length && !imgs.closed.length && !imgs.noImage.length) return '';
   let html = '';
   const books = notes.filter((n) => n.kind === 'inventeringsbok');
   const docs = notes.filter((n) => n.kind !== 'inventeringsbok');
@@ -2402,6 +2394,6 @@ async function showNotes(id, btn) {
     html += `<p class="fine">Arkivet listar även ${imgs.noImage.length} ${imgs.noImage.length === 1 ? 'post' : 'poster'} utan inskannad bild (${list}).
       <a href="${esc(imgs.noImage[0].link)}" target="_blank" rel="noopener">Se i Fornsök</a>.</p>`;
   }
-  html += '<p class="fine">Källa: Riksantikvarieämbetets arkiv via K-samsök. Tryck på en bild för att förstora.</p>';
-  out.innerHTML = html;
+  html += '<p class="fine">Källa: Riksantikvarieämbetets arkiv via K-samsök.</p>';
+  return html;
 }
