@@ -1300,3 +1300,47 @@ html.viewer-open { overflow: hidden; }
 /* "Bilder och arkiv": en grupp per arkiv */
 .media-group + .media-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
 .media-title { margin: 0 0 6px; font: 650 0.82rem var(--ui); letter-spacing: 0.02em; color: var(--ink-2); }
+
+/* ── 3D-skanningar ─────────────────────────────────────────────────── */
+.m3d-list { list-style: none; margin: 8px 0 4px; padding: 0; }
+.m3d-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
+  padding: 6px 0; border-top: 1px solid var(--clay-pale);
+}
+.m3d-row:first-child { border-top: 0; }
+.m3d-row.is-extra { display: none; }
+.m3d-list-wrap.is-all .m3d-row.is-extra { display: grid; }
+.m3d-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; background: var(--clay-pale); }
+.m3d-row:not(:has(.m3d-thumb)) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.m3d-name { font-size: 0.875rem; line-height: 1.3; overflow-wrap: anywhere; }
+.act--small { min-height: 40px; padding: 4px 10px; font-size: 0.82rem; }
+.m3d-dl { display: inline-grid; place-items: center; width: 40px; height: 40px; color: var(--ink-2); }
+.m3d-dl .ico { width: 18px; height: 18px; }
+.m3d-more { margin: 4px 0 8px; }
+.m3d-warn { color: var(--ink); }
+
+.m3d .m3d-stage { cursor: grab; }
+.m3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.m3d-status {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
+  padding: 24px; text-align: center; background: #111614;
+}
+.m3d-status[hidden] { display: none; }
+.m3d-msg { margin: 0; max-width: 32ch; font: 500 0.95rem var(--ui); }
+.m3d-bar { width: min(260px, 70vw); height: 6px; border-radius: 3px; background: rgba(243, 245, 243, 0.2); overflow: hidden; }
+.m3d-bar[hidden] { display: none; }
+.m3d-bar span { display: block; height: 100%; width: 0; background: var(--ochre); transition: width 0.2s; }
+.m3d-cancel { background: transparent; color: #f3f5f3; border-color: rgba(243, 245, 243, 0.5); }
+.m3d-light { display: grid; gap: 6px; margin-bottom: 6px; }
+.m3d-light label { font: 600 0.82rem var(--ui); }
+.m3d-light input[type="range"] { width: 100%; accent-color: var(--ochre); min-height: 32px; }
+.m3d-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.chipbtn {
+  min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(243, 245, 243, 0.45);
+  background: transparent; color: #f3f5f3; font: 500 0.82rem var(--ui); cursor: pointer;
+}
+.chipbtn[aria-pressed="true"] { background: #f3f5f3; color: #111614; border-color: #f3f5f3; }
+.chipbtn:focus-visible { outline: 3px solid var(--ochre); outline-offset: 2px; }
+.m3d-note { color: #b4c0bb; }
+.m3d .viewer-cap { max-height: 38dvh; }
+.m3d-more { min-height: 40px; font-size: 0.875rem; }

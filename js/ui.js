@@ -32,6 +32,8 @@ import { buildShareLink, readShareLink } from './share.js';
 import { snapshotMap } from './snapshot.js';
 import { fetchFieldNotes, fetchArchiveImages } from './fieldnotes.js';
 import { openViewer } from './viewer.js';
+import { loadIndex as load3dIndex, forSignum, forRef, attribution as credit3d } from './models3d.js';
+import { openModel, GLB_MAX_MB } from './model-viewer.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -303,7 +305,7 @@ function setTab(tab, { fromGesture = false } = {}) {
     t.tabIndex = on ? 0 : -1;
   });
   if (els.main) els.main.scrollTop = 0;
-  if (tab === 'lamningar') loadRunes();
+  if (tab === 'lamningar') { loadRunes(); ensure3d(); }
   if (tab === 'utsikt') setMode(state.view || 'camera', { fromGesture });
   else if (tab === 'karta') setMode('map');
   else stopCamera();
@@ -991,7 +993,7 @@ function renderPlaces() {
   els.placesBody.innerHTML = html + '<div id="runes-extra"></div>';
   observePlaceDetails();
   openPendingRemain();
-  if (state.tab === 'lamningar') loadRunes();
+  if (state.tab === 'lamningar') { loadRunes(); ensure3d(); }
   applyRunes();
 }
 
@@ -1390,6 +1392,13 @@ async function onPlacesClick(e) {
     showDetail(b.dataset.id, b);
   } else if (act === 'media') {
     showMedia(b.dataset.id, b);
+  } else if (act === 'm3d') {
+    show3d(b.dataset.id, b);
+  } else if (act === 'm3dopen') {
+    open3d(b);
+  } else if (act === 'm3dall') {
+    b.closest('.m3d-list-wrap').classList.add('is-all');
+    b.remove();
   } else if (act === 'photo') {
     openPhoto(b);
   } else if (act === 'go') {
@@ -1601,7 +1610,7 @@ function applyRunes() {
          <p class="fine">Inskrifter som inte står som egna lämningar här, t.ex. i kyrkor eller flyttade stenar.</p>
          <ol class="place-list">${R.extra.map(runeOnlyHtml).join('')}</ol>`
       : '';
-  }
+  }  apply3d();
 }
 
 function cssId(id) {
@@ -2396,4 +2405,108 @@ function archiveHtml(notes, imgs) {
   }
   html += '<p class="fine">Källa: Riksantikvarieämbetets arkiv via K-samsök.</p>';
   return html;
+}
+
+
+/* ── 3D-skanningar (Runverket och SHFA via Zenodo) ───────────────────── */
+
+let index3d = null;
+let index3dTried = false;
+const found3d = new Map();
+
+function ensure3d() {
+  if (index3d || index3dTried) { apply3d(); return; }
+  index3dTried = true;
+  load3dIndex().then((ix) => { index3d = ix; apply3d(); }).catch(() => { index3dTried = false; });
+}
+
+/** Finns det 3D-skanningar för lämningen? Runinskrift → signum, annars gammalt RAÄ-nummer. */
+function find3d(p) {
+  if (!index3d || !p) return null;
+  const sig = p.rune && p.rune.signum;
+  const key = `${sig || ''}|${p.ref || ''}`;
+  if (found3d.has(p.id) && found3d.get(p.id).key === key) return found3d.get(p.id).found;
+  let found = sig ? forSignum(index3d, sig) : null;
+  if (!found && p.ref && p.source === 'raa') found = forRef(index3d, p.ref);
+  found3d.set(p.id, { key, found });
+  return found;
+}
+
+/** Lägg till knappen "3D-skanning" på kort som har en modell. */
+function apply3d() {
+  if (!index3d) return;
+  for (const li of document.querySelectorAll('li.place')) {
+    if (li.querySelector('[data-act="m3d"]')) continue;
+    const p = findPlace(li.dataset.id);
+    const f = find3d(p);
+    if (!f || !f.models.length) continue;
+    const links = li.querySelector('.place-links');
+    if (!links) continue;
+    const btn = actBtn('m3d', p.id, 'i-box', `3D-skanning (${f.models.length})`, ' aria-expanded="false"');
+    const media = links.querySelector('[data-act="media"]');
+    if (media) media.insertAdjacentHTML('afterend', btn);
+    else links.insertAdjacentHTML('afterbegin', btn);
+    links.insertAdjacentHTML('beforebegin', `<div class="place-photos" data-m3d="${esc(p.id)}"></div>`);
+  }
+}
+
+const MAX_3D_ROWS = 8;
+
+function show3d(id, btn) {
+  const p = findPlace(id);
+  const out = scopeOf(btn).querySelector(`[data-m3d="${cssId(id)}"]`);
+  const f = find3d(p);
+  if (!out || !f) return;
+  if (out.dataset.open === '1') {
+    out.dataset.open = '';
+    out.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  out.dataset.open = '1';
+  btn.setAttribute('aria-expanded', 'true');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const isRune = f.models[0].kind === 'stl';
+  const rows = f.models.map((m, i) => {
+    const tooBig = m.kind === 'glb' && m.mb > GLB_MAX_MB();
+    const size = `${m.mb >= 10 ? Math.round(m.mb) : m.mb} MB`;
+    const thumb = m.thumb ? `<img class="m3d-thumb" src="${esc(m.thumb)}" alt="" loading="lazy" decoding="async">` : '';
+    const action = tooBig
+      ? `<span class="fine">För stor att visa här</span>`
+      : `<button type="button" class="act act--small" data-act="m3dopen" data-id="${esc(id)}" data-i="${i}"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg><span class="act-label">Visa i 3D</span></button>`;
+    return `<li class="m3d-row${i >= MAX_3D_ROWS ? ' is-extra' : ''}">${thumb}<span class="m3d-name">${esc(m.label)}<span class="fine"> · ${size}</span></span>
+      ${action}<a class="m3d-dl" href="${esc(m.page)}" target="_blank" rel="noopener" aria-label="${esc(m.label)} på Zenodo"><svg class="ico" aria-hidden="true"><use href="#i-ext"/></svg></a></li>`;
+  }).join('');
+  const more = f.models.length > MAX_3D_ROWS
+    ? `<button type="button" class="btn btn--ghost m3d-more" data-act="m3dall">Visa alla ${f.models.length}</button>` : '';
+  const big = f.models.some((m) => m.mb > 100);
+  const intro = isRune
+    ? 'Runverket på Riksantikvarieämbetet har skannat stenen för att kunna jämföra huggspår mellan ristare. Vrid modellen och flytta släpljuset så framträder runorna.'
+    : 'Laserskanning av hällen från Svenskt hällristningsforskningsarkiv. Prova "Utan färg" och släpljus för att se själva inhuggningarna.';
+  const dev = touch ? 'telefon' : 'dator';
+  const warn = big
+    ? `<p class="fine m3d-warn">Filerna är forskarnas originalskanningar och kan vara mycket stora. ${isRune
+      ? `Appen hämtar filen och förenklar den i din ${dev}`
+      : `Appen hämtar hela filen till din ${dev}`}${touch ? ', så använd gärna wifi' : ''}.</p>`
+    : '';
+  const imgs = f.images.length
+    ? `<div class="photos-head"><span><strong>Bilder ur skanningen</strong></span></div>
+       <div class="photo-strip">${f.images.map((im, i) => `<button type="button" class="photo" data-act="photo" data-group="m3d" data-i="${i}"
+         data-large="${esc(im.url)}" data-cap="${esc(im.file.replace(/\.[a-z]+$/i, ''))}" data-lic="CC BY 4.0" data-org="${esc(f.set.org)}" data-page="${esc(f.page || '')}">
+         <img src="${esc(im.url)}" alt="${esc(im.file)}" loading="lazy" decoding="async"><span class="photo-type">Skanning</span></button>`).join('')}</div>`
+    : '';
+  const doi = f.set.doi ? ` <a href="https://doi.org/${esc(f.set.doi)}" target="_blank" rel="noopener">doi:${esc(f.set.doi)}</a>` : '';
+  out.innerHTML = `<section class="media-group"><h4 class="media-title">3D-skanning</h4>
+    <p class="fine">${intro}</p>${warn}
+    <div class="m3d-list-wrap"><ul class="m3d-list">${rows}</ul>${more}</div>
+    ${imgs}
+    <p class="fine">${esc(credit3d(f))}${doi}</p></section>`;
+}
+
+function open3d(b) {
+  const p = findPlace(b.dataset.id);
+  const f = find3d(p);
+  const m = f && f.models[Number(b.dataset.i)];
+  if (!m) return;
+  openModel({ ...m, title: p.rune && p.rune.signum ? p.rune.signum : p.name, credit: credit3d(f) });
 }

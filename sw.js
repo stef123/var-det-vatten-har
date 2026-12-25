@@ -9,7 +9,7 @@
  * sparas i en separat datacache (se DATA_RULES nedan).
  */
 
-const CACHE_NAME = 'vatten-har-v55';
+const CACHE_NAME = 'vatten-har-v56';
 const APP_SHELL = [
   './',
   './index.html',
@@ -26,7 +26,7 @@ const APP_SHELL = [
   './js/certainty.js',
   './js/vegetation.js',
   './js/heritage.js',
-  './js/shoredating.js', './js/pollen.js', './js/shfa.js', './js/forest.js', './js/raaDetail.js', './js/runes.js', './js/nearest.js', './js/soils.js', './js/share.js', './js/snapshot.js', './js/fieldnotes.js', './js/viewer.js', './js/diorama.js', './data/pollen-se.json',
+  './js/shoredating.js', './js/pollen.js', './js/shfa.js', './js/forest.js', './js/raaDetail.js', './js/runes.js', './js/nearest.js', './js/soils.js', './js/share.js', './js/snapshot.js', './js/fieldnotes.js', './js/viewer.js', './js/models3d.js', './js/model-viewer.js', './js/mesh-worker.js', './data/models3d.json', './js/diorama.js', './data/pollen-se.json',
   './fonts/FiraSans-Regular.woff',
   './fonts/FiraSans-Medium.woff',
   './fonts/FiraSans-SemiBold.woff',
