@@ -11,7 +11,7 @@ import { getPosition, watchPosition } from './geo.js';
 import { wgs84ToSweref99TM, isProbablyInSweden } from './proj.js';
 import { queryForYear } from './sguClient.js';
 import { GPS_ACCURACY_CAP_M } from './uncertainty.js';
-import { formatYear, formatYearBP, TIME_UNCERTAINTY_YEARS } from './time.js';
+import { formatYear, formatYearBP, TIME_UNCERTAINTY_YEARS, calendarYearText } from './time.js';
 import { ERAS, periodName, eraForBP } from './eras.js';
 import { HistoryMap } from './map.js';
 import { CameraView } from './camera.js';
@@ -2508,5 +2508,22 @@ function open3d(b) {
   const f = find3d(p);
   const m = f && f.models[Number(b.dataset.i)];
   if (!m) return;
-  openModel({ ...m, title: p.rune && p.rune.signum ? p.rune.signum : p.name, credit: credit3d(f) });
+  openModel({ ...m, title: p.rune && p.rune.signum ? p.rune.signum : p.name, credit: credit3d(f), site: m.kind === 'stl' ? stoneSite(p) : null });
+}
+
+/** Var och när stenen restes, för "I landskapet": fyndplatsen och mitten av dateringen. */
+function stoneSite(p) {
+  const r = p.rune;
+  const at = (r && (r.foundAt || r.currentAt)) || (Number.isFinite(p.lat) ? { lat: p.lat, lon: p.lon } : null);
+  if (!at) return null;
+  const bp = r ? runeBp(r) : null;
+  const moved = !!(r && r.foundAt && r.currentAt && approxDistanceM(r.foundAt, r.currentAt) > 200);
+  return {
+    lat: at.lat,
+    lon: at.lon,
+    bp: bp != null && bp > 0 ? bp : null,
+    yearText: bp != null ? calendarYearText(bp) : null,
+    span: r ? runeSpanText(r) : null,
+    moved,
+  };
 }

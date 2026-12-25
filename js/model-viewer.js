@@ -55,7 +55,13 @@ function build() {
           <button type="button" class="chipbtn" data-v="rake" aria-pressed="true">Släpljus</button>
           <button type="button" class="chipbtn" data-v="even" aria-pressed="false">Jämnt ljus</button>
           <button type="button" class="chipbtn" data-v="grey" aria-pressed="false" hidden>Utan färg</button>
+          <button type="button" class="chipbtn m3d-landbtn" data-v="land" aria-pressed="false" hidden>I landskapet</button>
         </div>
+        <div class="m3d-modes m3d-years" hidden>
+          <button type="button" class="chipbtn" data-v="then" aria-pressed="true">När stenen restes</button>
+          <button type="button" class="chipbtn" data-v="now" aria-pressed="false">Idag</button>
+        </div>
+        <p class="m3d-landinfo" hidden></p>
       </div>
       <p class="viewer-meta m3d-meta"></p>
     </div>`;
@@ -70,6 +76,8 @@ function build() {
     else if (v === 'flip') { st.flip = !st.flip; resetView(); }
     else if (v === 'rake' || v === 'even') setLightMode(v);
     else if (v === 'grey') toggleGrey(b);
+    else if (v === 'land') toggleLand();
+    else if (v === 'then' || v === 'now') setYear(v);
   });
   dlg.querySelector('#m3d-az').addEventListener('input', (e) => {
     if (!st) return;
@@ -139,6 +147,13 @@ function setupGestures(stage) {
 }
 
 function rotate(dx, dy) {
+  if (st.view === 'land') {
+    st.orbit.az -= dx;
+    st.orbit.tilt = Math.min(1.45, Math.max(0.03, st.orbit.tilt + dy * 0.6));
+    placeLandCam();
+    draw();
+    return;
+  }
   const T = st.THREE;
   const qx = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), dx);
   const qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), dy);
@@ -147,12 +162,19 @@ function rotate(dx, dy) {
 }
 
 function zoom(k) {
+  if (st.view === 'land') {
+    st.orbit.r = Math.min(st.land.size * 0.7, Math.max(2.5, st.orbit.r * k));
+    placeLandCam();
+    draw();
+    return;
+  }
   st.dist = Math.min(12, Math.max(0.25, st.dist * k));
   st.camera.position.z = st.dist;
   draw();
 }
 
 function pan(dx, dy) {
+  if (st.view === 'land') return;
   const s = st.dist * 0.8;
   st.group.position.x += dx * s;
   st.group.position.y -= dy * s;
@@ -161,6 +183,7 @@ function pan(dx, dy) {
 
 function resetView() {
   if (!st || !st.group) return;
+  if (st.view === 'land') { st.orbit = landStart(); placeLandCam(); draw(); return; }
   st.group.quaternion.identity();
   if (st.flip) st.group.quaternion.setFromAxisAngle(new st.THREE.Vector3(0, 1, 0), Math.PI);
   st.group.position.set(0, 0, 0);
@@ -178,6 +201,12 @@ function setLightMode(mode) {
 
 /** Ljuset sitter fast mot kameran: reglaget vrider det runt bildens mitt. */
 function placeLight() {
+  if (st.view === 'land' && st.land) {
+    st.light.intensity = 0;
+    st.hemi.intensity = 0;
+    st.land.setSun((st.az + 90) % 360, st.mode === 'rake' ? 14 : 40);
+    return;
+  }
   const elev = st.mode === 'rake' ? 12 : 55;
   const a = (st.az * Math.PI) / 180, e = (elev * Math.PI) / 180;
   st.light.position.set(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e)).multiplyScalar(10);
@@ -193,6 +222,123 @@ function toggleGrey(btn) {
     if (!o.userData.orig) o.userData.orig = o.material;
     o.material = st.grey ? st.stone : o.userData.orig;
   });
+  draw();
+}
+
+/* ── Stenen i landskapet ──────────────────────────────────────────── */
+
+function landStart() {
+  const H = st.land ? st.land.heightM : 2;
+  return { az: 0.6, tilt: 0.18, r: Math.max(7, H * 4) };
+}
+
+function placeLandCam() {
+  const o = st.orbit;
+  const cy = st.land.heightM * 0.5;
+  st.camera.position.set(Math.sin(o.az) * Math.cos(o.tilt) * o.r, cy + Math.sin(o.tilt) * o.r, Math.cos(o.az) * Math.cos(o.tilt) * o.r);
+  st.camera.lookAt(0, cy, 0);
+}
+
+async function toggleLand() {
+  const mine = st;
+  const btn = dlg.querySelector('[data-v="land"]');
+  if (st.view === 'land') {
+    st.view = 'stone';
+    btn.setAttribute('aria-pressed', 'false');
+    st.land.group.visible = false;
+    st.group.visible = true;
+    st.scene.background = null;
+    st.scene.fog = null;
+    st.renderer.setClearColor(0x111614);
+    st.camera.near = 0.01;
+    st.camera.far = 100;
+    st.camera.updateProjectionMatrix();
+    dlg.querySelector('.m3d-years').hidden = true;
+    dlg.querySelector('.m3d-landinfo').hidden = true;
+    dlg.querySelector('label[for="m3d-az"]').textContent = 'Ljusets riktning';
+    st.camera.position.set(0, 0, st.dist);
+    st.camera.lookAt(0, 0, 0);
+    placeLight();
+    draw();
+    return;
+  }
+  btn.setAttribute('aria-pressed', 'true');
+  if (!st.land) {
+    status('Bygger landskapet kring fyndplatsen …', null);
+    try {
+      const { buildLandscape } = await import('./stone-scene.js');
+      const mesh = st.group.children[0];
+      const land = await buildLandscape(st.THREE, { site: st.item.site, stoneGeo: mesh.geometry, stoneMat: st.stone, heightM: st.heightM });
+      if (st !== mine) return;
+      st.land = land;
+      st.scene.add(land.group);
+    } catch {
+      if (st !== mine) return;
+      btn.setAttribute('aria-pressed', 'false');
+      status('Kunde inte hämta terrängen just nu.', null, { error: true });
+      setTimeout(() => { if (st === mine) status(null); }, 2500);
+      return;
+    }
+    status(null);
+  }
+  st.view = 'land';
+  st.land.group.visible = true;
+  st.group.visible = false;
+  st.scene.background = new st.THREE.Color(0xdfe7ea);
+  st.scene.fog = new st.THREE.Fog(0xdfe7ea, st.land.size * 0.18, st.land.size * 0.48);
+  st.camera.near = 0.1;
+  st.camera.far = 5000;
+  st.camera.updateProjectionMatrix();
+  st.orbit = landStart();
+  placeLandCam();
+  dlg.querySelector('.m3d-years').hidden = !st.item.site.bp;
+  dlg.querySelector('.m3d-landinfo').hidden = false;
+  dlg.querySelector('label[for="m3d-az"]').textContent = 'Solens riktning';
+  placeLight();
+  await setYear(st.item.site.bp ? (st.year || 'then') : 'now');
+}
+
+async function setYear(which) {
+  const mine = st;
+  st.year = which;
+  for (const b of dlg.querySelectorAll('[data-v="then"],[data-v="now"]')) b.setAttribute('aria-pressed', String(b.dataset.v === which));
+  const site = st.item.site;
+  const bp = which === 'then' ? site.bp : 0;
+  const info = dlg.querySelector('.m3d-landinfo');
+  info.textContent = 'Hämtar vattennivån ur SGU:s strandförskjutningsmodell …';
+  st.water = st.water || {};
+  let w = st.water[bp];
+  if (!w) {
+    try {
+      const { waterLevelAt } = await import('./stone-scene.js');
+      w = await waterLevelAt(site, bp);
+    } catch {
+      w = { status: 'error' };
+    }
+    if (st !== mine) return;
+    if (w.status === 'ok') st.water[bp] = w;
+  }
+  if (st !== mine || st.year !== which) return;
+  const H = st.heightM.toLocaleString('sv-SE', { maximumFractionDigits: 1 });
+  const when = which === 'then' ? `${site.yearText} (mitten av runtextdatabasens datering ${site.span})` : 'idag';
+  const tail = ` Stenen ${H} m hög, i verklig skala bredvid en människa på 1,75 m. Markytan: grov höjdmodell (10–30 m), ingen överhöjning. Stenens riktning i landskapet är okänd${site.moved ? '; den står i dag på en annan plats' : ''}.`;
+  if (w.status !== 'ok') {
+    st.land.setWater(null);
+    info.textContent = `Vattennivån kunde inte hämtas just nu.${tail}`;
+  } else {
+    const e = w.est;
+    const lvl = e.basis === 'all_land' ? null : e.level;
+    st.land.setWater(lvl, e.delta);
+    const g = st.land.ground;
+    let txt;
+    if (e.basis === 'all_land') txt = `Inget hav inom ca 5 km ${when}, enligt SGU.`;
+    else if (e.basis === 'all_water') txt = `Hela trakten låg under vatten ${when} enligt SGU – stämmer dåligt med att en sten stod här; dateringen eller modellen kan vara osäker.`;
+    else {
+      const d = Math.round(g - e.level);
+      txt = `Vattennivå ${when}: ca ${Math.round(e.level)} m ö.h. ± ${Math.round(e.delta)} m (SGU). Stenens fot ligger ${d >= 0 ? `ca ${d} m över` : `ca ${-d} m under`} den nivån.`;
+    }
+    info.textContent = txt + tail;
+  }
   draw();
 }
 
@@ -247,7 +393,7 @@ const mb = (b) => (b / 1e6 >= 10 ? Math.round(b / 1e6) : Math.round(b / 1e5) / 1
 export async function openModel(item) {
   if (!dlg) build();
   if (st) teardown();
-  st = { az: 300, mode: 'rake', grey: false, flip: false, dist: 3, fitDist: 3 };
+  st = { az: 300, mode: 'rake', grey: false, flip: false, dist: 3, fitDist: 3, view: 'stone', item };
   const mine = st;
   document.documentElement.classList.add('viewer-open');
   dlg.querySelector('.m3d-title').textContent = item.title || '3D-modell';
@@ -255,6 +401,11 @@ export async function openModel(item) {
   dlg.querySelector('.m3d-meta').innerHTML = `${esc(item.label || '')}${item.label ? ' · ' : ''}${esc(item.credit || '')}${page}`;
   dlg.querySelector('[data-v="grey"]').hidden = item.kind !== 'glb';
   dlg.querySelector('[data-v="grey"]').setAttribute('aria-pressed', 'false');
+  dlg.querySelector('[data-v="land"]').hidden = true;
+  dlg.querySelector('[data-v="land"]').setAttribute('aria-pressed', 'false');
+  dlg.querySelector('.m3d-years').hidden = true;
+  dlg.querySelector('.m3d-landinfo').hidden = true;
+  dlg.querySelector('label[for="m3d-az"]').textContent = 'Ljusets riktning';
   dlg.querySelector('#m3d-az').value = '300';
   for (const b of dlg.querySelectorAll('[data-v="rake"],[data-v="even"]')) b.setAttribute('aria-pressed', String(b.dataset.v === 'rake'));
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
@@ -292,7 +443,7 @@ export async function openModel(item) {
   st.camera.add(aim);
   st.light.target = aim;
   st.scene.add(st.camera, st.hemi);
-  st.stone = new THREE.MeshStandardMaterial({ color: 0xbdb6a8, roughness: 0.92, metalness: 0 });
+  st.stone = new THREE.MeshStandardMaterial({ color: 0xbdb6a8, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   placeLight();
   fitRenderer();
 
@@ -301,6 +452,14 @@ export async function openModel(item) {
     if (st !== mine || !group) return;
     st.group = group;
     st.scene.add(group);
+    // Verklig höjd (Runverkets filer är i millimeter). Bara hela, resta stenar får landskapet.
+    if (st.realMm && item.site) {
+      const m = st.realMm / 1000;
+      if (m >= 0.5 && m <= 6) {
+        st.heightM = m;
+        dlg.querySelector('[data-v="land"]').hidden = false;
+      }
+    }
     st.fitDist = 2 / (2 * Math.tan((st.camera.fov * Math.PI) / 360)) * 1.15;
     resetView();
     status(null);
@@ -371,6 +530,7 @@ function buildStl(THREE, m) {
   const group = new THREE.Group();
   group.add(mesh);
   const s = m.stats;
+  if (s.scale) st.realMm = 2 / s.scale;
   const detail = s.cell ? ` Detaljer mindre än ca ${s.cell < 10 ? s.cell.toFixed(1) : Math.round(s.cell)} mm är utjämnade.` : '';
   const note = s.tris < s.read
     ? `Förenklad: ${s.tris.toLocaleString('sv-SE')} av ${s.read.toLocaleString('sv-SE')} trianglar.${detail}`
@@ -407,7 +567,9 @@ async function loadGlb(item, mine) {
   if (st !== mine) return null;
   const root = gltf.scene;
   root.traverse((n) => {
-    if (n.isMesh && !n.geometry.attributes.normal) n.geometry.computeVertexNormals();
+    if (!n.isMesh) return;
+    if (!n.geometry.attributes.normal) n.geometry.computeVertexNormals();
+    (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => { m.side = THREE.DoubleSide; });
   });
   // centrera och vrid som STL-modellerna: största utbredning upp, minsta mot kameran
   root.updateMatrixWorld(true);

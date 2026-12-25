@@ -228,7 +228,16 @@ class Clusterer {
     const { positions, scale } = alignPCA(P, nv);
     let normals = vertexNormals(positions, index);
     const clean = dropFolds(positions, index, normals);
-    if (clean.length !== index.length) normals = vertexNormals(positions, clean);
+    if (clean !== index) normals = vertexNormals(positions, clean);
+    // PCA ger axlarna men inte tecknet: vänd så att ytans framsida vetter mot betraktaren (+z)
+    let nz = 0;
+    for (let i = 2; i < normals.length; i += 3) nz += normals[i];
+    if (nz < 0) {
+      for (let i = 0; i < positions.length; i += 3) {
+        positions[i] = -positions[i]; positions[i + 2] = -positions[i + 2];
+        normals[i] = -normals[i]; normals[i + 2] = -normals[i + 2];
+      }
+    }
     return { positions, normals, index: clean, cellMm: this.size, scale };
   }
 }
@@ -451,6 +460,6 @@ export async function run(url, targetTris, post, { yieldEvery = 0 } = {}) {
   post({ type: 'progress', loaded, total, tris: stl.done, count: stl.count, simplifying: true });
   const r = stl.finish();
   post({ type: 'done', positions: r.positions, normals: r.normals, index: r.index,
-    stats: { read: r.read, tris: r.tris, verts: r.verts, cell: r.cellMm, bytes: loaded } },
+    stats: { read: r.read, tris: r.tris, verts: r.verts, cell: r.cellMm, bytes: loaded, scale: r.scale } },
   [r.positions.buffer, r.normals.buffer, r.index.buffer]);
 }

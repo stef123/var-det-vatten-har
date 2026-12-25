@@ -115,7 +115,7 @@ async function loadTile(z, x, y) {
 }
 
 /** Hämtar höjder i ett CROP×CROP-utsnitt centrerat på punkten. */
-async function loadHeights(point) {
+export async function loadHeights(point) {
   const c = lonLatToPixel(point.lon, point.lat);
   const x0 = Math.round(c.x - CROP / 2);
   const y0 = Math.round(c.y - CROP / 2);
@@ -140,7 +140,7 @@ async function loadHeights(point) {
   return { h, x0, y0 };
 }
 
-function sample(hm, px, py) {
+export function sample(hm, px, py) {
   const x = Math.max(0, Math.min(CROP - 1.001, px));
   const y = Math.max(0, Math.min(CROP - 1.001, py));
   const ix = Math.floor(x);
@@ -155,7 +155,7 @@ function sample(hm, px, py) {
 }
 
 /** Höjder där SGU:s vattenpolygoner har kanter inom utsnittet. */
-function shorelineHeights(features, hm, x0, y0) {
+export function shorelineHeights(features, hm, x0, y0) {
   const out = [];
   for (const f of features || []) {
     // Bara hav och issjö: de ligger på en gemensam nivå. Modellens sjöar

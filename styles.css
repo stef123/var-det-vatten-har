@@ -1344,3 +1344,6 @@ html.viewer-open { overflow: hidden; }
 .m3d-note { color: #b4c0bb; }
 .m3d .viewer-cap { max-height: 38dvh; }
 .m3d-more { min-height: 40px; font-size: 0.875rem; }
+.m3d-years { margin-top: 2px; }
+.m3d-landinfo { margin: 4px 0 0; font-size: 0.8rem; line-height: 1.4; color: #d5dcd9; max-width: 70ch; }
+.m3d-landinfo[hidden], .m3d-years[hidden] { display: none; }
