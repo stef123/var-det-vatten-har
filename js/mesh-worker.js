@@ -23,7 +23,8 @@ const KEY_MUL = 131072;
 if (typeof self !== 'undefined' && typeof document === 'undefined') {
   self.onmessage = (e) => {
     const { url, targetTris = 400000 } = e.data || {};
-    run(url, targetTris).catch((err) => self.postMessage({ type: 'error', message: String((err && err.message) || err) }));
+    const post = (m, t) => self.postMessage(m, t || []);
+    run(url, targetTris, post).catch((err) => post({ type: 'error', message: String((err && err.message) || err) }));
   };
 }
 
@@ -410,7 +411,12 @@ export function stlReader(targetTris) {
   };
 }
 
-async function run(url, targetTris) {
+/**
+ * Hämta och förenkla. post(meddelande, överför) får samma meddelanden som
+ * tråden skickar; exporteras så att visaren kan köra samma kod direkt i sidan
+ * om webbläsaren inte kan starta en bakgrundstråd.
+ */
+export async function run(url, targetTris, post, { yieldEvery = 0 } = {}) {
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`Kunde inte hämta filen (${res.status})`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -431,19 +437,20 @@ async function run(url, targetTris) {
     }
     stl.feed(value);
     loaded += value.length;
+    if (yieldEvery) await new Promise((r) => setTimeout(r, 0)); // låt sidan rita mellan bitarna
     const now = Date.now();
     if (now - last > 200) {
       last = now;
-      self.postMessage({ type: 'progress', loaded, total, tris: stl.done, count: stl.count });
+      post({ type: 'progress', loaded, total, tris: stl.done, count: stl.count });
     }
   }
   if (stl.count > 0 && total && total !== 84 + 50 * stl.count) {
     // storleken stämmer inte med binärt format – troligen trasig eller annan sorts fil
     if (stl.done < stl.count * 0.9) throw new Error('Filen kunde inte läsas som binär STL.');
   }
-  self.postMessage({ type: 'progress', loaded, total, tris: stl.done, count: stl.count, simplifying: true });
+  post({ type: 'progress', loaded, total, tris: stl.done, count: stl.count, simplifying: true });
   const r = stl.finish();
-  self.postMessage({ type: 'done', positions: r.positions, normals: r.normals, index: r.index,
+  post({ type: 'done', positions: r.positions, normals: r.normals, index: r.index,
     stats: { read: r.read, tris: r.tris, verts: r.verts, cell: r.cellMm, bytes: loaded } },
   [r.positions.buffer, r.normals.buffer, r.index.buffer]);
 }

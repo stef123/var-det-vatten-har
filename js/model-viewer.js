@@ -227,6 +227,7 @@ function teardown() {
   document.documentElement.classList.remove('viewer-open');
   if (!st) return;
   if (st.worker) st.worker.terminate();
+  clearTimeout(st.workerTimer);
   if (st.abort) st.abort.abort();
   if (st.raf) cancelAnimationFrame(st.raf);
   if (st.scene) st.scene.traverse((o) => {
@@ -311,13 +312,13 @@ export async function openModel(item) {
 
 function loadStl(item, mine) {
   const THREE = st.THREE;
+  const target = isTouch() ? 300000 : 800000;
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
-    st.worker = w;
-    const target = isTouch() ? 300000 : 800000;
-    w.onmessage = (e) => {
+    let heard = false;
+    let inline = false;
+    const onMsg = (m) => {
       if (st !== mine) return;
-      const m = e.data;
+      heard = true;
       if (m.type === 'progress') {
         if (m.simplifying) status('Förenklar modellen …', 1);
         else {
@@ -325,30 +326,57 @@ function loadStl(item, mine) {
           status(`Hämtar ${mb(m.loaded)} av ${mb(tot)} MB …`, Math.min(1, m.loaded / tot));
         }
       } else if (m.type === 'error') {
-        w.terminate();
+        stopWorker();
         reject(new Error(m.message));
       } else if (m.type === 'done') {
-        w.terminate();
-        st.worker = null;
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-        g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
-        g.setIndex(new THREE.BufferAttribute(m.index, 1));
-        const mesh = new THREE.Mesh(g, st.stone);
-        const group = new THREE.Group();
-        group.add(mesh);
-        const s = m.stats;
-        const detail = s.cell ? ` Detaljer mindre än ca ${s.cell < 10 ? s.cell.toFixed(1) : Math.round(s.cell)} mm är utjämnade.` : '';
-        const note = s.tris < s.read
-          ? `Förenklad: ${s.tris.toLocaleString('sv-SE')} av ${s.read.toLocaleString('sv-SE')} trianglar.${detail}`
-          : `${s.tris.toLocaleString('sv-SE')} trianglar.`;
-        dlg.querySelector('.m3d-meta').insertAdjacentHTML('beforeend', `<br><span class="m3d-note">${esc(note)}</span>`);
-        resolve(group);
+        stopWorker();
+        resolve(buildStl(THREE, m));
       }
     };
-    w.onerror = (e) => reject(new Error(e.message || 'Fel i 3D-tråden.'));
-    w.postMessage({ url: item.url, targetTris: target });
+    const stopWorker = () => {
+      clearTimeout(st && st.workerTimer);
+      if (st && st.worker) { st.worker.terminate(); st.worker = null; }
+    };
+    // Reserv: samma kod direkt i sidan, om bakgrundstråden inte startar.
+    const runInline = async () => {
+      if (inline || st !== mine) return;
+      inline = true;
+      stopWorker();
+      try {
+        const { run } = await import('./mesh-worker.js');
+        await run(item.url, target, (m) => onMsg(m), { yieldEvery: 1 });
+      } catch (e) {
+        if (st === mine) reject(e);
+      }
+    };
+    try {
+      const w = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
+      st.worker = w;
+      w.onmessage = (e) => onMsg(e.data);
+      w.onerror = (e) => { e.preventDefault && e.preventDefault(); runInline(); };
+      w.postMessage({ url: item.url, targetTris: target });
+      st.workerTimer = setTimeout(() => { if (!heard) runInline(); }, 8000);
+    } catch {
+      runInline();
+    }
   });
+}
+
+function buildStl(THREE, m) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+  g.setIndex(new THREE.BufferAttribute(m.index, 1));
+  const mesh = new THREE.Mesh(g, st.stone);
+  const group = new THREE.Group();
+  group.add(mesh);
+  const s = m.stats;
+  const detail = s.cell ? ` Detaljer mindre än ca ${s.cell < 10 ? s.cell.toFixed(1) : Math.round(s.cell)} mm är utjämnade.` : '';
+  const note = s.tris < s.read
+    ? `Förenklad: ${s.tris.toLocaleString('sv-SE')} av ${s.read.toLocaleString('sv-SE')} trianglar.${detail}`
+    : `${s.tris.toLocaleString('sv-SE')} trianglar.`;
+  dlg.querySelector('.m3d-meta').insertAdjacentHTML('beforeend', `<br><span class="m3d-note">${esc(note)}</span>`);
+  return group;
 }
 
 async function loadGlb(item, mine) {
