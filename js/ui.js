@@ -34,6 +34,9 @@ import { fetchFieldNotes, fetchArchiveImages } from './fieldnotes.js';
 import { openViewer } from './viewer.js';
 import { loadIndex as load3dIndex, forSignum, forRef, attribution as credit3d } from './models3d.js';
 import { openModel, GLB_MAX_MB } from './model-viewer.js';
+import { startCompass, noteCourse, onHeading, getHeading } from './compass.js';
+import { heightAt, elevText } from './elevation.js';
+import { Sonar } from './sonar.js';
 import { fetchLakeSoils, soilAt, SOIL_INFO, fetchShoreTraces, SHORE_INFO } from './soils.js';
 
 const DEBOUNCE_MS = 150;
@@ -995,6 +998,7 @@ function renderPlaces() {
   openPendingRemain();
   if (state.tab === 'lamningar') { loadRunes(); ensure3d(); }
   applyRunes();
+  fillElevations();
 }
 
 /* ── Mer om lämningen (Kulturmiljöregistret via K-samsök) ─────────────── */
@@ -1611,6 +1615,7 @@ function applyRunes() {
          <ol class="place-list">${R.extra.map(runeOnlyHtml).join('')}</ol>`
       : '';
   }  apply3d();
+  fillElevations();
 }
 
 function cssId(id) {
@@ -1805,7 +1810,8 @@ function renderCtx() {
   } else if (isLive()) {
     const acc = state.accuracy ? ` · GPS ±${Math.round(state.accuracy)} m` : '';
     rows.push(`<div class="ctx-row"><span class="ctx-text"><span class="pl-dot pl-dot--live" aria-hidden="true"></span><span class="ctx-k">Här</span><span class="ctx-pm">${acc}</span><span class="vh"> (live)</span></span>
-      <span class="ctx-acts">${SHARE_BTN}<button type="button" class="ctx-btn" data-ctx="follow" aria-pressed="${state.follow}">${ICO('i-locate')}${state.follow ? 'Följer dig' : 'Följ mig'}</button></span></div>`);
+      <span class="ctx-acts">${SHARE_BTN}<button type="button" class="ctx-btn ctx-btn--icon" data-ctx="sound" aria-pressed="${!!state.sonarOn}" aria-label="Ljud: klickar tätare när du närmar dig en lämning" title="Ljud: klickar tätare när du närmar dig en lämning">${ICO('i-sound')}</button><button type="button" class="ctx-btn" data-ctx="follow" aria-pressed="${state.follow}">${ICO('i-locate')}${state.follow ? 'Följer dig' : 'Följ mig'}</button></span></div>`);
+    if (state.sonarOn) rows.push(`<div class="ctx-row ctx-sonar"><span class="ctx-text" id="sonar-text" aria-live="polite">${esc(state.sonarText || 'Ljud: letar närmaste lämning …')}</span></div>`);
   } else {
     const name = state.source === 'lamning' ? state.placeLabel || 'Lämningen'
       : state.source === 'shared' ? (state.placeLabel ? `Delad: ${state.placeLabel}` : 'Delad plats') : 'Vald plats';
@@ -1831,6 +1837,8 @@ function renderCtx() {
 function noteGps(pos) {
   state.gps = { point: { lat: pos.latitude, lon: pos.longitude }, accuracy: pos.accuracy, t: Date.now() };
   if (map) map.setYou(state.gps.point, pos.accuracy);
+  noteCourse(pos.heading, pos.speed);
+  sonarTick();
 }
 
 /** Till min riktiga plats: senaste GPS om den är färsk, annars fråga GPS:en. */
@@ -1904,7 +1912,9 @@ function onCtxClick(e) {
   const b = e.target.closest('[data-ctx]');
   if (!b) return;
   const a = b.dataset.ctx;
+  if (a === 'here' || a === 'follow' || a === 'sound') startCompass(); // iOS frågar bara efter ett tryck
   if (a === 'home') goHome();
+  else if (a === 'sound') toggleSonar();
   else if (a === 'here') useMyPlace();
   else if (a === 'share') shareHere();
   else if (a === 'follow') (state.follow ? stopFollow() : startFollow());
@@ -2522,8 +2532,128 @@ function stoneSite(p) {
     lat: at.lat,
     lon: at.lon,
     bp: bp != null && bp > 0 ? bp : null,
-    yearText: bp != null ? calendarYearText(bp) : null,
+    yearText: r && r.from != null && r.to != null ? runeMidText(r) : null,
     span: r ? runeSpanText(r) : null,
     moved,
   };
+}
+
+/** Mitten av dateringen som text, t.ex. "ca 998 e.Kr." (vattennivån hämtas för närmaste hundratal). */
+function runeMidText(r) {
+  const y = Math.round((r.from + r.to) / 2);
+  return y > 0 ? `ca ${y} e.Kr.` : `ca ${1 - y} f.Kr.`;
+}
+
+
+/* ── Riktning på kartan ──────────────────────────────────────────────── */
+
+onHeading((h) => {
+  if (map) map.setHeading(h);
+  sonarTick();
+});
+// Försök starta kompassen direkt (Android/dator). iOS kräver ett tryck och
+// svarar nej här – då startas den i stället av Min plats, Följ mig eller Ljud.
+startCompass().catch(() => {});
+
+/* ── Ljudspårning (handsfree) ───────────────────────────────────────── */
+
+async function toggleSonar() {
+  if (state.sonarOn) {
+    state.sonar.stop();
+    state.sonarOn = false;
+    renderCtx();
+    return;
+  }
+  state.sonar = state.sonar || new Sonar();
+  try {
+    await state.sonar.start();
+  } catch (e) {
+    alert(String((e && e.message) || e));
+    return;
+  }
+  state.sonarOn = true;
+  state.sonarText = '';
+  if (!isLive()) useMyPlace();
+  if (!state.follow) startFollow();
+  renderCtx();
+  sonarTick();
+}
+
+let sonarElevFor = null;
+let sonarElevTxt = '';
+
+/** Närmaste lämning från din riktiga position (eller den du pekat ut), till ljudet. */
+function sonarTick() {
+  if (!state.sonarOn || !state.sonar) return;
+  const g = state.gps && state.gps.point;
+  if (!g) { setSonarText('Ljud: väntar på GPS …'); return; }
+  let best = null;
+  if (state.focus && state.focus.place && Number.isFinite(state.focus.place.lat)) {
+    best = { p: state.focus.place, d: approxDistanceM(g, state.focus.place) };
+  } else if (state.places && state.places.places) {
+    for (const p of state.places.places) {
+      if (p.type === 'ovrig' || !Number.isFinite(p.lat)) continue;
+      const d = approxDistanceM(g, p);
+      if (!best || d < best.d) best = { p, d };
+    }
+  }
+  if (!best) { state.sonar.update(null); setSonarText('Ljud: inga lämningar i närheten.'); return; }
+  const brg = bearingDeg(g.lon, g.lat, best.p.lon, best.p.lat);
+  const h = getHeading();
+  state.sonar.update({ id: best.p.id, distanceM: best.d, rel: h == null ? null : brg - h });
+  const key = `${best.p.id}`;
+  if (sonarElevFor !== key) {
+    sonarElevFor = key;
+    sonarElevTxt = '';
+    Promise.all([heightAt(g.lat, g.lon), heightAt(best.p.lat, best.p.lon)])
+      .then(([a, b]) => { if (sonarElevFor === key) { sonarElevTxt = elevText(b - a); sonarTick(); } })
+      .catch(() => {});
+  }
+  const name = best.p.name || best.p.typeLabel || 'Lämning';
+  const dist = best.d < 10 ? 'du är framme' : `${fmtDist(best.d)} åt ${compassWord(brg)}`;
+  setSonarText(`Ljud: ${name} · ${dist}${sonarElevTxt ? ` · ${sonarElevTxt}` : ''}`);
+}
+
+function setSonarText(t) {
+  if (t === state.sonarText) return;
+  state.sonarText = t;
+  const el = document.getElementById('sonar-text');
+  if (el) el.textContent = t;
+}
+
+/* ── Höjd: ligger lämningen högre eller lägre än du? ─────────────────── */
+
+let elevSeq = 0;
+
+async function fillElevations() {
+  const ref = state.point;
+  if (!ref) return;
+  const seq = ++elevSeq;
+  const key = `${ref.lat.toFixed(5)},${ref.lon.toFixed(5)}`;
+  let h0;
+  try { h0 = await heightAt(ref.lat, ref.lon); } catch { return; }
+  const lis = [...document.querySelectorAll('li.place')].slice(0, 60);
+  for (const li of lis) {
+    if (seq !== elevSeq) return;
+    if (li.dataset.elevKey === key) continue;
+    const p = findPlace(li.dataset.id);
+    const meta = li.querySelector('.place-meta');
+    if (!p || !meta || !Number.isFinite(p.lat)) continue;
+    let h1;
+    try { h1 = await heightAt(p.lat, p.lon); } catch { continue; }
+    if (seq !== elevSeq) return;
+    const t = elevText(h1 - h0);
+    if (!t) continue;
+    const who = isLive() ? 'du' : 'vald plats';
+    const txt = t.startsWith('ungefär') ? `${t} som ${who}` : `${t} än ${who}`;
+    let span = meta.querySelector('.place-elev');
+    if (!span) {
+      span = document.createElement('span');
+      span.className = 'place-elev';
+      meta.appendChild(span);
+    }
+    span.textContent = ` · ${txt}`;
+    span.title = 'Ur en grov höjdmodell (10–30 m) – små skillnader är osäkra';
+    li.dataset.elevKey = key;
+  }
 }

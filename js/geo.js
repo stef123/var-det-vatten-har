@@ -67,7 +67,13 @@ export function watchPosition(onPos, onErr = () => {}) {
     return () => {};
   }
   const id = navigator.geolocation.watchPosition(
-    (pos) => onPos({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+    (pos) => onPos({
+      latitude: pos.coords.latitude,
+      longitude: pos.coords.longitude,
+      accuracy: pos.coords.accuracy,
+      heading: pos.coords.heading, // färdriktning (grader) när man rör sig, annars null/NaN
+      speed: pos.coords.speed,
+    }),
     (err) => onErr(err),
     { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
   );

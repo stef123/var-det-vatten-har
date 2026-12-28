@@ -252,18 +252,38 @@ export class HistoryMap {
     this.map.on('moveend', () => fn());
   }
 
-  /** Din riktiga position (GPS): blå prick, skild från vald plats. */
+  /** Din riktiga position (GPS): blå prick, skild från vald plats. Med riktning: en ljuskägla. */
   setYou(point, accuracy = null) {
     const L = this.L;
     if (!this.youDot) {
       this.youHalo = L.circle([point.lat, point.lon], { radius: 10, color: '#1f6fd1', weight: 1, fillColor: '#1f6fd1', fillOpacity: 0.12, interactive: false }).addTo(this.map);
-      this.youDot = L.circleMarker([point.lat, point.lon], {
-        radius: 7, color: '#ffffff', weight: 3, fillColor: '#1f6fd1', fillOpacity: 1, interactive: true,
-      }).bindTooltip('Du', { direction: 'top' }).addTo(this.map);
+      this.youDot = L.marker([point.lat, point.lon], {
+        icon: L.divIcon({
+          className: 'you-marker',
+          html: `<span class="you-cone" hidden><svg viewBox="0 0 80 80" aria-hidden="true"><defs><radialGradient id="you-g" cx="40" cy="40" r="40" gradientUnits="userSpaceOnUse"><stop offset="0.15" stop-color="#1f6fd1" stop-opacity="0.55"/><stop offset="1" stop-color="#1f6fd1" stop-opacity="0"/></radialGradient></defs><path d="M40 40 L18 4 A40 40 0 0 1 62 4 Z" fill="url(#you-g)"/></svg></span><span class="you-dot"></span>`,
+          iconSize: [80, 80],
+          iconAnchor: [40, 40],
+        }),
+        keyboard: false,
+        zIndexOffset: 900,
+        interactive: true,
+      }).bindTooltip('Du', { direction: 'top', offset: [0, -8] }).addTo(this.map);
+      if (this.youHeading != null) this.setHeading(this.youHeading);
     }
     this.youDot.setLatLng([point.lat, point.lon]);
     this.youHalo.setLatLng([point.lat, point.lon]);
     this.youHalo.setRadius(Math.max(5, accuracy || 10));
+  }
+
+  /** Åt vilket håll du är vänd (grader, 0 = norr), eller null. */
+  setHeading(deg) {
+    this.youHeading = deg;
+    const el = this.youDot && this.youDot.getElement && this.youDot.getElement();
+    if (!el) return;
+    const cone = el.querySelector('.you-cone');
+    if (!cone) return;
+    cone.hidden = deg == null;
+    if (deg != null) cone.style.transform = `rotate(${deg}deg)`;
   }
 
   /** Markera en sökt lämning: tydlig symbol + streckad linje från vald plats. */

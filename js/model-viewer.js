@@ -321,7 +321,7 @@ async function setYear(which) {
   if (st !== mine || st.year !== which) return;
   const H = st.heightM.toLocaleString('sv-SE', { maximumFractionDigits: 1 });
   const when = which === 'then' ? `${site.yearText} (mitten av runtextdatabasens datering ${site.span})` : 'idag';
-  const tail = ` Stenen ${H} m hög, i verklig skala bredvid en människa på 1,75 m. Markytan: grov höjdmodell (10–30 m), ingen överhöjning. Stenens riktning i landskapet är okänd${site.moved ? '; den står i dag på en annan plats' : ''}.`;
+  const tail = ` Skanningen är ${H} m hög (ibland bara den ristade delen av stenen), i verklig skala bredvid en människa på 1,75 m. Markytan: grov höjdmodell (10–30 m), ingen överhöjning. Stenens riktning i landskapet är okänd${site.moved ? '; den står i dag på en annan plats' : ''}.`;
   if (w.status !== 'ok') {
     st.land.setWater(null);
     info.textContent = `Vattennivån kunde inte hämtas just nu.${tail}`;
