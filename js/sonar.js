@@ -6,6 +6,7 @@
  *  - Riktning (om kompass eller färdriktning finns): klicket hörs mer i vänster
  *    eller höger öra, och lägre i tonen när lämningen är bakom dig.
  *  - Framme (inom ARRIVE_M): ett kort tvåtonsljud, en gång per lämning.
+ *  - Följer telefonens ljudlösa läge: står den på ljudlöst hörs inget.
  *  - Skärmen hålls tänd (Wake Lock) så att ljud och GPS inte stängs av.
  *    Låser man telefonen stoppar webbläsaren både ljud och GPS.
  */
@@ -44,10 +45,12 @@ export class Sonar {
   async start() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) throw new Error('Webbläsaren kan inte spela ljud.');
+    // 'ambient': följer ljudlöst läge och blandas med musik/poddar i stället för att stoppa dem.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* äldre iOS */ }
     this.ctx = this.ctx || new AC();
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
     this.on = true;
-    this.click(0.25, 0, false); // bekräftelse
+    this.chime(); // tydlig bekräftelse på att ljudet är på
     this.keepAwake();
     this._onVis = () => { if (document.visibilityState === 'visible' && this.on) this.keepAwake(); };
     document.addEventListener('visibilitychange', this._onVis);
@@ -82,14 +85,34 @@ export class Sonar {
   loop() {
     clearTimeout(this.timer);
     if (!this.on) return;
+    // iPhone pausar ljudet efter samtal, notiser eller när appen varit i bakgrunden
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const t = this.target;
     const iv = t ? tickInterval(t.distanceM) : null;
     if (iv != null) {
       const { pan, behind } = panFor(t.rel);
       const near = 1 - Math.min(1, Math.max(0, (iv - 0.12) / (2.4 - 0.12)));
-      this.click(0.18 + near * 0.22, pan, behind, near);
+      this.click(0.35 + near * 0.35, pan, behind, near);
+    } else {
+      this.blip(); // på, men inget mål: ett dovt ljud då och då
     }
-    this.timer = setTimeout(() => this.loop(), (iv || 1.5) * 1000);
+    this.timer = setTimeout(() => this.loop(), (iv || 5) * 1000);
+  }
+
+  blip() {
+    const c = this.ctx;
+    if (!c) return;
+    const t0 = c.currentTime + 0.01;
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = 330;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.2, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25);
+    o.connect(g).connect(c.destination);
+    o.start(t0);
+    o.stop(t0 + 0.3);
   }
 
   click(vol = 0.3, pan = 0, behind = false, near = 0) {
@@ -102,7 +125,7 @@ export class Sonar {
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(vol, t0 + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
     let out = g;
     if (c.createStereoPanner) {
       const p = c.createStereoPanner();
@@ -113,7 +136,7 @@ export class Sonar {
     o.connect(g);
     out.connect(c.destination);
     o.start(t0);
-    o.stop(t0 + 0.06);
+    o.stop(t0 + 0.08);
   }
 
   chime() {

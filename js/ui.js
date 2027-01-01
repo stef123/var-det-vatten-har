@@ -999,6 +999,7 @@ function renderPlaces() {
   if (state.tab === 'lamningar') { loadRunes(); ensure3d(); }
   applyRunes();
   fillElevations();
+  sonarTick(); // lämningarna har laddats – ge ljudet ett mål direkt
 }
 
 /* ── Mer om lämningen (Kulturmiljöregistret via K-samsök) ─────────────── */
@@ -2560,6 +2561,7 @@ startCompass().catch(() => {});
 async function toggleSonar() {
   if (state.sonarOn) {
     state.sonar.stop();
+    clearInterval(state.sonarIv);
     state.sonarOn = false;
     renderCtx();
     return;
@@ -2573,10 +2575,14 @@ async function toggleSonar() {
   }
   state.sonarOn = true;
   state.sonarText = '';
+  state.sonarStart = Date.now();
   if (!isLive()) useMyPlace();
   if (!state.follow) startFollow();
   renderCtx();
   sonarTick();
+  // GPS:en rapporterar sällan när man står still – räkna om målet regelbundet ändå
+  clearInterval(state.sonarIv);
+  state.sonarIv = setInterval(sonarTick, 2000);
 }
 
 let sonarElevFor = null;
@@ -2597,7 +2603,11 @@ function sonarTick() {
       if (!best || d < best.d) best = { p, d };
     }
   }
-  if (!best) { state.sonar.update(null); setSonarText('Ljud: inga lämningar i närheten.'); return; }
+  if (!best) {
+    state.sonar.update(null);
+    setSonarText(state.places ? 'Ljud: inga lämningar inom 1 km – ett dovt ljud var femte sekund betyder att ljudet är på.' : 'Ljud: letar lämningar …');
+    return;
+  }
   const brg = bearingDeg(g.lon, g.lat, best.p.lon, best.p.lat);
   const h = getHeading();
   state.sonar.update({ id: best.p.id, distanceM: best.d, rel: h == null ? null : brg - h });
@@ -2615,6 +2625,8 @@ function sonarTick() {
 }
 
 function setSonarText(t) {
+  // de första sekunderna: påminn om ljudlöst läge, som tystar ljudet
+  if (state.sonarStart && Date.now() - state.sonarStart < 8000) t += ' Hörs inget? Kolla att telefonen inte står på ljudlöst.';
   if (t === state.sonarText) return;
   state.sonarText = t;
   const el = document.getElementById('sonar-text');
